@@ -7,6 +7,7 @@
 
   const up = "serpens:page-message";
   const down = "serpens:host-message";
+  const listening = "serpens:page-listening";
   const initialize = "serpens:frame-key";
   const dispatch = (name, detail) => document.dispatchEvent(new CustomEvent(name, {detail}));
   if (!hostWorld) {
@@ -18,7 +19,10 @@
     }
     const events = new EventTarget();
     const webview = Object.freeze({
-      addEventListener: events.addEventListener.bind(events),
+      addEventListener(type, listener, options) {
+        events.addEventListener(type, listener, options);
+        if (type === "message") dispatch(listening, "");
+      },
       removeEventListener: events.removeEventListener.bind(events),
       postMessage: (message) => dispatch(up, JSON.stringify(message)),
     });
@@ -50,6 +54,7 @@
   let frame;
   let observer;
   let frameLoads = 0;
+  let pageListening = false;
   let receiving = false;
   const frameIntact = () => frame.isConnected && frame.getAttribute("src") === binding.frameUrl &&
     !frame.hasAttribute("srcdoc") && frame.contentDocument === null;
@@ -64,6 +69,11 @@
     const request = {v: 1, type: "receive", session: binding.session};
     if (frame) frame.contentWindow.postMessage({transport: "serpens", request}, frameOrigin);
     else deliver(JSON.stringify(request));
+  };
+  const startReceiving = () => {
+    if (receiving) return;
+    receiving = true;
+    poll();
   };
   const deliver = async (request) => {
     try {
@@ -80,15 +90,18 @@
     if (frame && !frame.isConnected) revoke();
     if (binding && typeof detail === "string") call("send", binding.token, detail).catch(() => {});
   });
+  document.addEventListener(listening, () => {
+    pageListening = true;
+    if (binding?.frameUrl === null) startReceiving();
+  }, {once: true});
   window.addEventListener("message", (event) => {
     if (!binding || !frame || !event.isTrusted || event.origin !== frameOrigin ||
         event.source !== frame.contentWindow || !frameIntact()) return;
     const {transport, probe, initialized, session, envelope} = event.data ?? {};
     if (transport === "serpens-frame-claim") {
       call("frame_confirm", binding.token, probe).catch(() => {});
-    } else if (transport === "serpens" && initialized && session === binding.session && !receiving) {
-      receiving = true;
-      poll();
+    } else if (transport === "serpens" && initialized && session === binding.session) {
+      startReceiving();
     } else if (transport === "serpens-receive" && envelope?.session === binding.session) {
       deliver(JSON.stringify(envelope));
     }
@@ -98,7 +111,8 @@
     if (binding) return false;
     binding = {session, token, frameUrl: url};
     if (url === null) {
-      poll();
+      // WebKit's load notification can precede the SDK's message listener.
+      if (pageListening) startReceiving();
       return true;
     }
     frame = document.createElement("iframe");

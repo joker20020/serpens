@@ -176,7 +176,7 @@ jobs:
           artifacts="$RUNNER_TEMP/serpens-reports"
           package_dir="$RUNNER_TEMP/serpens-debs"
           smoke_home="$RUNNER_TEMP/Serpens données"
-          profile="$smoke_home/web profile"
+          profile="$smoke_home/.local/share/serpens-notes/desktop"
           mkdir -p "$artifacts" "$smoke_home"
           sha256sum "$package_dir"/*/serpens-notes-*-"$IPC_MODE"-amd64.deb > "$artifacts/packages.sha256"
           cd "$smoke_home"
@@ -186,14 +186,15 @@ jobs:
               sudo unshare --net -- runuser -u "$(id -un)" -- env -i \
               PATH=/usr/bin:/bin LANG=C.UTF-8 HOME="$smoke_home" \
               bash "$package_dir/run-ubuntu-desktop.sh" "$DESKTOP" \
-              timeout 90s /usr/bin/serpens-notes --verify --report "$report" --profile "$profile"
+              timeout 90s /usr/bin/serpens-notes --verify --report "$report"
             local manifest
             manifest=$(sha256sum /opt/serpens-notes/manifest.json)
             jq -e --arg desktop "$DESKTOP" --arg mode "$IPC_MODE" --arg manifest "${manifest%% *}" \
               '.status == "passed" and .host == "linux" and .desktop == $desktop and .mode == $mode and
                (.engine | length > 0) and .python == "/opt/serpens-notes/runtime/bin/python3" and
                .prefix == "/opt/serpens-notes/runtime" and .manifest_sha256 == $manifest and
-               .checks.plugin == "notes" and .checks.permissions == "passed" and
+               .checks.plugin == "notes" and .checks.permissions == "passed" and .checks.denied == 3 and
+               .checks.policy_result == (if $mode == "isolation" then "ISOLATION_DENIED" else "NOT_FOUND" end) and
                .checks.worker == "reaped" and (.checks.numpy | length > 0)' "$report"
           }
 
