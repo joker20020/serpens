@@ -5,6 +5,7 @@ platforms = ["windows", "linux"]
 requires_plugins = []
 
 [commands."notes.read"]
+worker_entry = "serpens_notes.worker:read"
 input = { type = "object", properties = { collection = { type = "string" }, id = { type = "string" } }, required = ["collection", "id"], additionalProperties = false }
 output = { type = "object", properties = { title = { type = "string" }, body = { type = "string" } }, required = ["title", "body"], additionalProperties = false }
 

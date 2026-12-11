@@ -9,6 +9,7 @@ from .authority import Authority, Peer
 from .isolation import IsolationChannel
 from serpens.resources import Resources
 from serpens.runtime import CommandContext, Completion, Runtime
+from serpens.worker import WorkerEntry
 
 if TYPE_CHECKING:
     from serpens.app import AppHandle, WindowHandle
@@ -19,11 +20,16 @@ class Command:
     permission: str
     scope_argument: str
     fields: set[str] | Mapping[str, type]
-    handler: Callable[..., dict]
+    handler: Callable[..., dict] | None
     with_context: bool = False
     result_fields: Mapping[str, type] | None = None
+    worker: WorkerEntry | None = None
 
     def __post_init__(self):
+        if self.worker is not None and (self.with_context or self.handler is not None):
+            raise ValueError("Process commands accept only JSON arguments and a worker entry")
+        if self.worker is None and not callable(self.handler):
+            raise ValueError("In-process commands require a handler")
         if isinstance(self.fields, Mapping):
             types = dict(self.fields)
         else:
@@ -79,8 +85,9 @@ class Session:
         self.subscriptions: dict[str, tuple[str, str]] = {}
         self.unacknowledged_events: dict[str, str] = {}
 
-    def record(self, stage: str, operation: str, request: str | None = None) -> None:
-        self.trace.append({"stage": stage, "window": self.peer.window, "operation": operation, "id": request})
+    def record(self, stage: str, operation: str, request: str | None = None, **details) -> None:
+        self.trace.append({"stage": stage, "window": self.peer.window, "operation": operation,
+                           "session": self.id, "id": request, **details})
 
     def receive(self, raw: str) -> dict | None:
         if self.closed or len(raw.encode()) > 65536:
@@ -131,6 +138,8 @@ class Session:
             if len(self.pending) >= 8 or not self.runtime.submit(
                 (self.id, request), command.handler, args, context,
                 on_start=lambda: self.record("handler", command_name, request),
+                worker=command.worker, scope=(command.scope_argument, args[command.scope_argument]),
+                on_worker=lambda stage, task, pid: self.record(stage, command_name, request, task=task, pid=pid),
             ):
                 return self.error(request, "BUSY")
             self.pending[request] = command_name

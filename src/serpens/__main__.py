@@ -56,7 +56,9 @@ def main() -> int:
                 "webview2": webview2_version(loader),
                 "plugins": [
                     {"id": plugin.id, "distribution": plugin.distribution, "version": plugin.version,
-                     "requires": plugin.requires} for plugin in plan.entries
+                     "requires": plugin.requires,
+                     "process_commands": [name for name, op in plugin.commands.items() if op.worker]}
+                    for plugin in plan.entries
                 ],
                 "windows": {
                     label: plan.authority.describe(Peer(label, "windows", "app")) for label in config.windows

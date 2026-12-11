@@ -11,6 +11,7 @@ from threading import Event, Thread
 from typing import TYPE_CHECKING
 
 from serpens.resources import Resources
+from serpens.worker import WorkerEntry, WorkerExited, WorkerFailed, WorkerPool
 
 if TYPE_CHECKING:
     from serpens.app import AppHandle, WindowHandle
@@ -47,6 +48,7 @@ class Completion:
 class _Job:
     context: CommandContext
     asynchronous: bool
+    worker: bool = False
     task: asyncio.Task | None = None
 
 
@@ -60,6 +62,7 @@ class Runtime:
         self._jobs: dict[RequestKey, _Job] = {}
         self._completed: SimpleQueue[Completion] = SimpleQueue()
         self._pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="serpens-command")
+        self.workers = WorkerPool()
         self._cleanup = ThreadPoolExecutor(max_workers=1, thread_name_prefix="serpens-cleanup")
         self._loop = asyncio.new_event_loop()
         self._thread = Thread(target=self._run_loop, name="serpens-async", daemon=True)
@@ -81,19 +84,25 @@ class Runtime:
         self.close()
 
     def submit(
-        self, key: RequestKey, handler: Callable, args: dict, context: CommandContext,
+        self, key: RequestKey, handler: Callable | None, args: dict, context: CommandContext,
         *, on_start: Callable[[], None] = lambda: None,
+        worker: WorkerEntry | None = None, scope: tuple[str, str] | None = None,
+        on_worker: Callable = lambda *_: None,
     ) -> bool:
         if self._closed or key in self._jobs or len(self._jobs) >= self._capacity:
             return False
-        asynchronous = inspect.iscoroutinefunction(handler) or inspect.iscoroutinefunction(
+        asynchronous = worker is None and (inspect.iscoroutinefunction(handler) or inspect.iscoroutinefunction(
             getattr(handler, "__call__", None)
-        )
-        job = self._jobs[key] = _Job(context, asynchronous)
+        ))
+        if (worker is not None and scope is None) or (worker is None and handler is None):
+            raise ValueError("A worker needs an authorized scope and an in-process command needs a handler")
+        job = self._jobs[key] = _Job(context, asynchronous, worker is not None)
 
         def invoke():
             context.check_cancelled()
             on_start()
+            if worker is not None:
+                return self.workers.run(key, worker, args, scope, context, on_worker)
             return handler(**args)
 
         if asynchronous:
@@ -115,6 +124,10 @@ class Runtime:
             result = Completion(key, value=future.result())
         except (asyncio.CancelledError, CancelledError):
             result = Completion(key, error="CANCELLED")
+        except WorkerExited:
+            result = Completion(key, error="WORKER_EXITED")
+        except WorkerFailed as error:
+            result = Completion(key, error=error.code)
         except Exception:
             _log.exception("Command handler failed (request %s)", key[1])
             result = Completion(key, error="INTERNAL")
@@ -136,6 +149,8 @@ class Runtime:
         job.context._cancelled.set()
         if job.asynchronous:
             self._loop.call_soon_threadsafe(self._cancel_async, job)
+        if job.worker:
+            self.workers.cancel(key)
 
     def cleanup_resources(self, resources: Resources) -> None:
         callbacks = resources.retire()
@@ -171,3 +186,4 @@ class Runtime:
         # A handler that delays cancellation can finish on the daemon loop.
         if self._thread.is_alive():
             _log.warning("Async command cleanup exceeded the shutdown wait")
+        self.workers.close()

@@ -12,6 +12,7 @@ import tomllib
 
 from serpens.ipc.authority import Authority
 from serpens.ipc.protocol import Command, Topic
+from serpens.worker import WorkerEntry
 
 
 _log = logging.getLogger(__name__)
@@ -50,6 +51,7 @@ class Operation:
     scope: str
     fields: dict[str, type]
     output: dict[str, type] | None = None
+    worker: WorkerEntry | None = None
 
 
 @dataclass(frozen=True)
@@ -86,7 +88,7 @@ class Plugin:
             search = spec.submodule_search_locations
 
 
-def _descriptor(plugin_id, distribution, platform):
+def _descriptor(plugin_id, distribution, platform, process_commands):
     entries = [ep for ep in distribution.entry_points if ep.group == "serpens.plugins" and ep.name == plugin_id]
     if len(entries) != 1:
         raise ValueError(f"Expected one serpens.plugins entry for {plugin_id}")
@@ -94,6 +96,7 @@ def _descriptor(plugin_id, distribution, platform):
     if not _module.fullmatch(entry.module) or not entry.attr or not _identifier.fullmatch(entry.attr) or entry.extras:
         raise ValueError(f"Invalid plugin entry point for {plugin_id}")
     files = {file.as_posix(): Path(distribution.locate_file(file)).resolve() for file in distribution.files or ()}
+    python_path = Path(distribution.locate_file("")).resolve()
     root = entry.module.split(".")[0]
     descriptor_path = files.get(str(PurePosixPath(root, "serpens-plugin.toml")))
     if descriptor_path is None:
@@ -107,7 +110,7 @@ def _descriptor(plugin_id, distribution, platform):
     if platform not in platforms or set(platforms) - {"windows", "linux"}:
         raise ValueError(f"Invalid or unsupported platform for plugin {plugin_id}")
 
-    commands, events = {}, {}
+    commands, events, workers = {}, {}, {}
     for kind, destination in (("commands", commands), ("events", events)):
         declarations = descriptor.get(kind, {})
         for name, declaration in declarations.items():
@@ -116,6 +119,27 @@ def _descriptor(plugin_id, distribution, platform):
             fields = _schema(declaration["input" if kind == "commands" else "payload"])
             output = _schema(declaration["output"]) if kind == "commands" else None
             destination[name] = fields, output
+            if kind == "commands":
+                executor = declaration.get("executor", "inline")
+                if executor not in ("inline", "process"):
+                    raise ValueError(f"Unknown executor for {name}")
+                worker = declaration.get("worker_entry")
+                use_process = executor == "process" or name in process_commands
+                if worker is None and use_process:
+                    raise ValueError(f"Process command {name} requires worker_entry")
+                if worker is not None:
+                    if not isinstance(worker, str):
+                        raise ValueError(f"Invalid worker_entry for {name}")
+                    module, separator, function = worker.partition(":")
+                    if not separator or not _module.fullmatch(module) or not _identifier.fullmatch(function):
+                        raise ValueError(f"Invalid worker_entry for {name}")
+                    base = module.replace(".", "/")
+                    source = files.get(base + ".py") or files.get(base + "/__init__.py")
+                    if source is None or not source.is_relative_to(python_path):
+                        raise ValueError(f"Worker entry {worker} is outside the {plugin_id} wheel")
+                    workers[name] = WorkerEntry(module, function, python_path, source), use_process
+    if set(process_commands) - commands.keys():
+        raise ValueError(f"Unknown process command for plugin {plugin_id}")
 
     operations = {"commands": {}, "events": {}}
     permissions = descriptor.get("permissions", {})
@@ -130,7 +154,9 @@ def _descriptor(plugin_id, distribution, platform):
                 fields, output = source[name]
                 if name in operations[kind] or fields.get(scope["argument"]) is not str:
                     raise ValueError(f"Invalid or duplicate permission mapping for {name}")
-                operations[kind][name] = Operation(permission, scope["argument"], fields, output)
+                worker, use_process = workers.get(name, (None, False)) if kind == "commands" else (None, False)
+                operations[kind][name] = Operation(permission, scope["argument"], fields, output,
+                                                   worker if use_process else None)
     if operations["commands"].keys() != commands.keys() or operations["events"].keys() != events.keys():
         raise ValueError(f"Every operation on {plugin_id} needs a permission")
     groups = {}
@@ -142,6 +168,8 @@ def _descriptor(plugin_id, distribution, platform):
                     tuple(_list(descriptor.get("requires_plugins", []), "requires_plugins")),
                     operations["commands"], operations["events"], groups)
     plugin.verify_resolution(entry.module)
+    for worker, _ in workers.values():
+        plugin.verify_resolution(worker.module)
     return plugin
 
 
@@ -157,8 +185,11 @@ class PluginContext:
         if not self._setup or name not in self._plugin.commands or name in self._commands or not callable(handler):
             raise ValueError(f"Cannot register plugin command {name}")
         operation = self._plugin.commands[name]
-        self._commands[name] = Command(operation.permission, operation.scope, operation.fields,
-                                       handler, with_context, operation.output)
+        self._commands[name] = Command(
+            operation.permission, operation.scope, operation.fields,
+            handler if operation.worker is None else None,
+            with_context if operation.worker is None else False, operation.output, operation.worker,
+        )
 
     def on_close(self, callback):
         if not self._setup:
@@ -234,12 +265,14 @@ def prepare_plugins(config, app, *, platform, distributions=None):
             if name and _canonical(name) in requested:
                 installed.setdefault(_canonical(name), []).append(distribution)
     descriptors = {}
+    process_commands = dict(config.process_commands)
     for plugin_id, name in config.plugins:
         matches = installed.get(_canonical(name), ())
         if len(matches) != 1:
             raise ValueError(f"Expected one installed distribution {name} for plugin {plugin_id}")
         try:
-            descriptors[plugin_id] = _descriptor(plugin_id, matches[0], platform)
+            descriptors[plugin_id] = _descriptor(plugin_id, matches[0], platform,
+                                                 process_commands.get(plugin_id, ()))
         except (KeyError, AttributeError, OSError, TypeError, ValueError) as error:
             raise ValueError(f"Plugin {plugin_id}: {error}") from error
 

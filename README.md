@@ -15,6 +15,10 @@ uv run --locked python -m serpens dev --project examples/notes
 
 笔记命令由独立 wheel 提供。`serpens.toml` 明确启用发行包，`capabilities.toml` 决定每个窗口能调用什么。插件描述位于 wheel 中，`doctor` 在导入插件前验证描述、依赖和权限声明。原生回归会构建 wheel 并将它装到测试目录。
 
+在 `[plugins.notes]` 中添加 `process_commands = ["notes.read"]`，可让同一个命令使用 wheel 声明的进程入口。应用仍用原来的权限和 `invoke` 调用。每次进程命令独占一个由当前 Python 解释器启动的子进程。崩溃返回 `WORKER_EXITED`，下一次调用可启动新进程。取消、导航和应用退出会终止并回收对应的进程。工作进程以当前用户身份执行，采用与插件相同的信任模型。
+
+应用自己的命令可以用 `App.process_command` 注册，将 `entry` 指向项目内的模块级函数，并传入项目根目录。处理函数只接收已通过权限和作用域校验的 JSON 参数。
+
 异步函数在后台 asyncio 循环执行，同步函数使用有界线程池。前端可向 `invoke` 传入 `{ signal: controller.signal }`。异步处理函数应通过 `finally` 清理资源，同步处理函数可以接收 `CommandContext` 并调用 `check_cancelled()` 协作退出。导航或窗口关闭会撤销其文档会话及资源句柄。
 
 ## Windows 验收

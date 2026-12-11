@@ -28,6 +28,7 @@ class ProjectConfig:
     isolation_dir: Path
     entry: str | None
     plugins: tuple[tuple[str, str], ...] = ()
+    process_commands: tuple[tuple[str, tuple[str, ...]], ...] = ()
 
     def environment(self) -> Path:
         for directory in (self.root, *self.root.parents):
@@ -57,6 +58,7 @@ class ProjectConfig:
         if entry is not None and (not isinstance(entry, str) or _entry.fullmatch(entry) is None):
             raise ValueError("app.entry must be module:factory")
         configured = []
+        process_commands = []
         for plugin_id, spec in data.get("plugins", {}).items():
             if not _name.fullmatch(plugin_id) or not isinstance(spec, dict):
                 raise ValueError(f"Invalid plugin configuration {plugin_id}")
@@ -68,9 +70,15 @@ class ProjectConfig:
                 if not isinstance(name, str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]*", name):
                     raise ValueError(f"plugins.{plugin_id}.distribution must be a Python distribution name")
                 configured.append((plugin_id, name))
+                commands = spec.get("process_commands", [])
+                if (not isinstance(commands, list)
+                        or any(not isinstance(command, str) or not command for command in commands)
+                        or len(commands) != len(set(commands))):
+                    raise ValueError(f"plugins.{plugin_id}.process_commands must list unique command names")
+                process_commands.append((plugin_id, tuple(commands)))
         return cls(
             root, mode, tuple(windows),
             _relative(root, security.get("capabilities", "capabilities.toml"), "security.capabilities"),
             _relative(root, ipc.get("isolation_dir", "frame"), "security.ipc.isolation_dir"),
-            entry, tuple(configured),
+            entry, tuple(configured), tuple(process_commands),
         )

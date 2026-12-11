@@ -4,10 +4,12 @@ from collections.abc import Callable, Mapping
 from concurrent.futures import Future
 from dataclasses import dataclass
 import json
+from pathlib import Path
 from queue import Empty, Full, Queue
 from threading import Lock
 
 from serpens.ipc.protocol import Command, Topic
+from serpens.worker import WorkerEntry
 
 
 class App:
@@ -29,6 +31,13 @@ class App:
         if name in self.topics:
             raise ValueError(f"Duplicate event {name}")
         self.topics[name] = Topic(permission, scope)
+
+    def process_command(self, name: str, *, permission: str, scope: str, params: Mapping[str, type],
+                        entry: str, root: Path) -> None:
+        if name in self.commands:
+            raise ValueError(f"Duplicate command {name}")
+        worker = WorkerEntry.from_project(entry, root)
+        self.commands[name] = Command(permission, scope, dict(params), None, worker=worker)
 
 
 @dataclass(frozen=True)
