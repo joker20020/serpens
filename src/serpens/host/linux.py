@@ -213,6 +213,7 @@ class LinuxApp:
         response.set_status(status, None)
         response.set_content_type(mime)
         response_headers = self.Soup.MessageHeaders.new(self.Soup.MessageHeadersType.RESPONSE)
+        response_headers.append("Content-Type", mime)
         for name, value in headers.items():
             response_headers.append(name, value)
         response.set_http_headers(response_headers)

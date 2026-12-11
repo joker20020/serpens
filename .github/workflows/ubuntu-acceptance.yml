@@ -22,6 +22,7 @@ jobs:
     env:
       DESKTOP: ${{ matrix.desktop }}
       IPC_MODE: ${{ matrix.mode }}
+      PYTHONFAULTHANDLER: 1
     steps:
       - uses: actions/checkout@v7
         with:
@@ -33,7 +34,14 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            python3-gi gir1.2-gtk-4.0 gir1.2-webkit-6.0 dbus-daemon weston xvfb xauth
+            python3-gi gir1.2-gtk-4.0 gir1.2-webkit-6.0 dbus-daemon weston xvfb xauth apparmor-profiles
+      - name: Prepare the WebKitGTK sandbox
+        run: |
+          sysctl kernel.apparmor_restrict_unprivileged_userns
+          sudo apparmor_parser -r /usr/share/apparmor/extra-profiles/bwrap-userns-restrict
+          bash .github/scripts/run-with-diagnostics.sh .artifacts/sandbox.log \
+            bwrap --unshare-user --unshare-net --ro-bind / / --proc /proc --dev /dev \
+              -- /bin/cat /proc/self/attr/current
       - name: Set up the system Python virtual environment
         run: |
           uv venv --python /usr/bin/python3 --system-site-packages
@@ -41,8 +49,10 @@ jobs:
           .venv/bin/python -c 'import gi; gi.require_version("WebKit", "6.0"); from gi.repository import WebKit'
       - name: Run the native acceptance suite
         run: |
-          bash .github/scripts/run-ubuntu-desktop.sh "$DESKTOP" \
-            .venv/bin/python -m pytest tests/e2e -q --desktop="$DESKTOP" --ipc-mode="$IPC_MODE" \
+          bash .github/scripts/run-with-diagnostics.sh .artifacts/native.log \
+            bash .github/scripts/run-ubuntu-desktop.sh "$DESKTOP" \
+            .venv/bin/python -m pytest tests/e2e -s -vv -o faulthandler_timeout=20 \
+            --desktop="$DESKTOP" --ipc-mode="$IPC_MODE" \
             --acceptance-report=.artifacts/native.jsonl
       - name: Reject the other GTK display backend
         if: matrix.mode == 'brownfield'
@@ -63,7 +73,10 @@ jobs:
         if: always()
         with:
           name: ubuntu-native-${{ matrix.desktop }}-${{ matrix.mode }}
-          path: .artifacts/*.jsonl
+          path: |
+            .artifacts/*.jsonl
+            .artifacts/native.log
+            .artifacts/sandbox.log
           include-hidden-files: true
 
   build-deb:
@@ -113,7 +126,7 @@ jobs:
                 --mode "$mode" --format deb --output ".artifacts/dist/$release"
             done
           done
-          cp .github/scripts/run-ubuntu-desktop.sh .artifacts/dist
+          cp .github/scripts/run-ubuntu-desktop.sh .github/scripts/run-with-diagnostics.sh .artifacts/dist
           cd .artifacts/dist
           sha256sum ./*/*.deb > SHA256SUMS
       - uses: actions/upload-artifact@v7
@@ -147,8 +160,17 @@ jobs:
           cd "$RUNNER_TEMP/serpens-debs"
           sha256sum -c SHA256SUMS
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends dbus-daemon weston xvfb xauth \
+          sudo apt-get install -y --no-install-recommends dbus-daemon weston xvfb xauth apparmor-profiles \
             ./release/serpens-notes-*-"$IPC_MODE"-amd64.deb
+      - name: Prepare the installed WebKitGTK sandbox
+        run: |
+          package_dir="$RUNNER_TEMP/serpens-debs"
+          sysctl kernel.apparmor_restrict_unprivileged_userns
+          sudo apparmor_parser -r /usr/share/apparmor/extra-profiles/bwrap-userns-restrict
+          bash "$package_dir/run-with-diagnostics.sh" "$RUNNER_TEMP/serpens-reports/sandbox.log" \
+            sudo unshare --net -- runuser -u "$(id -un)" -- \
+              bwrap --unshare-user --unshare-net --ro-bind / / --proc /proc --dev /dev \
+                -- /bin/cat /proc/self/attr/current
       - name: Verify offline startup and upgrade
         run: |
           artifacts="$RUNNER_TEMP/serpens-reports"
@@ -160,7 +182,8 @@ jobs:
           cd "$smoke_home"
           verify_offline() {
             local report="$artifacts/$1.json"
-            sudo unshare --net -- runuser -u "$(id -un)" -- env -i \
+            bash "$package_dir/run-with-diagnostics.sh" "$artifacts/$1.log" \
+              sudo unshare --net -- runuser -u "$(id -un)" -- env -i \
               PATH=/usr/bin:/bin LANG=C.UTF-8 HOME="$smoke_home" \
               bash "$package_dir/run-ubuntu-desktop.sh" "$DESKTOP" \
               timeout 90s /usr/bin/serpens-notes --verify --report "$report" --profile "$profile"
