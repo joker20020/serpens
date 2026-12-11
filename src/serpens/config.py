@@ -1,0 +1,63 @@
+"""Load the desktop project configuration without importing application code."""
+
+from dataclasses import dataclass
+from pathlib import Path
+import re
+import tomllib
+
+
+_name = re.compile(r"[a-zA-Z][a-zA-Z0-9_-]*")
+_entry = re.compile(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*:[A-Za-z_]\w*")
+
+
+def _relative(root: Path, value: object, key: str) -> Path:
+    if not isinstance(value, str) or not value or Path(value).is_absolute():
+        raise ValueError(f"{key} must be a project-relative path")
+    path = (root / value).resolve()
+    if not path.is_relative_to(root):
+        raise ValueError(f"{key} escapes the project directory")
+    return path
+
+
+@dataclass(frozen=True)
+class ProjectConfig:
+    root: Path
+    mode: str
+    windows: tuple[str, ...]
+    authority: Path
+    isolation_dir: Path
+    entry: str | None
+
+    def environment(self) -> Path:
+        for directory in (self.root, *self.root.parents):
+            if (directory / "pyproject.toml").is_file():
+                return directory / ".venv"
+        return self.root / ".venv"
+
+    @classmethod
+    def load(cls, root: Path, *, mode: str | None = None) -> "ProjectConfig":
+        root = root.resolve(strict=True)
+        path = root / "serpens.toml"
+        data = tomllib.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+        app = data.get("app", {})
+        security = data.get("security", {})
+        ipc = security.get("ipc", {})
+        mode = ipc.get("mode", "brownfield") if mode is None else mode
+        if mode not in ("brownfield", "isolation"):
+            raise ValueError("security.ipc.mode must be brownfield or isolation")
+        windows = app.get("windows", ["main", "settings"])
+        if (
+            not isinstance(windows, list) or not windows
+            or any(not isinstance(label, str) or _name.fullmatch(label) is None for label in windows)
+            or len(windows) != len(set(windows))
+        ):
+            raise ValueError("app.windows must list unique window labels")
+        entry = app.get("entry")
+        if entry is not None and (not isinstance(entry, str) or _entry.fullmatch(entry) is None):
+            raise ValueError("app.entry must be module:factory")
+        return cls(
+            root, mode, tuple(windows),
+            _relative(root, security.get("capabilities", "capabilities.toml"), "security.capabilities"),
+            _relative(root, ipc.get("isolation_dir", "frame"), "security.ipc.isolation_dir"),
+            entry,
+        )

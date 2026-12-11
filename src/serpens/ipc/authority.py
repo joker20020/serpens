@@ -38,31 +38,79 @@ class Authority:
         self.capabilities = capabilities
 
     @classmethod
-    def load(cls, path: Path) -> "Authority":
-        return cls.parse(path.read_bytes())
+    def load(cls, path: Path, **constraints) -> "Authority":
+        try:
+            return cls.parse(path.read_bytes(), **constraints)
+        except (KeyError, TypeError, ValueError) as error:
+            raise ValueError(f"{path}: invalid capabilities: {error}") from error
 
     @classmethod
-    def parse(cls, text: bytes) -> "Authority":
+    def parse(
+        cls, text: bytes, *, permissions: set[str] | None = None, windows: set[str] | None = None,
+    ) -> "Authority":
         document = tomllib.loads(text.decode("utf-8"))
+        groups = document.get("permission_sets", {})
+        expanded: dict[str, frozenset[str]] = {}
+
+        def expand(name: str, visiting: frozenset[str] = frozenset()) -> frozenset[str]:
+            if name in visiting:
+                raise ValueError(f"Permission group cycle involving {name}")
+            if name not in groups:
+                if permissions is not None and name not in permissions:
+                    raise ValueError(f"Unknown permission {name}")
+                return frozenset({name})
+            if name not in expanded:
+                members = _strings(groups[name], name)
+                expanded[name] = frozenset().union(*(expand(member, visiting | {name}) for member in members))
+            return expanded[name]
+
+        for group in groups:
+            if permissions is not None and group in permissions:
+                raise ValueError(f"Permission group duplicates {group}")
+            expand(group)
         capabilities = []
         for item in document.get("capabilities", []):
+            labels = _strings(item["windows"], "windows")
+            platforms = _strings(item["platforms"], "platforms")
+            if platforms - {"windows", "linux"}:
+                raise ValueError("Capability platforms must use windows or linux")
+            if windows is not None and labels - windows:
+                raise ValueError(f"Unknown window labels: {', '.join(sorted(labels - windows))}")
             grants = tuple(
                 Grant(
-                    grant["permission"],
+                    name,
                     _strings(grant.get("allow", []), "allow"),
                     _strings(grant.get("deny", []), "deny"),
                 )
                 for grant in item["grants"]
+                for name in sorted(expand(grant["permission"]))
             )
             capabilities.append(
                 Capability(
-                    _strings(item["windows"], "windows"),
-                    _strings(item["platforms"], "platforms"),
+                    labels,
+                    platforms,
                     item["origin"],
                     grants,
                 )
             )
         return cls(tuple(capabilities))
+
+    def describe(self, peer: Peer) -> dict[str, dict[str, list[str]]]:
+        """Return the effective exact scopes without executing application code."""
+        allowed: dict[str, set[str]] = {}
+        denied: dict[str, set[str]] = {}
+        for capability in self.capabilities:
+            if (
+                peer.window in capability.windows and peer.platform in capability.platforms
+                and peer.origin == capability.origin
+            ):
+                for grant in capability.grants:
+                    allowed.setdefault(grant.permission, set()).update(grant.allow)
+                    denied.setdefault(grant.permission, set()).update(grant.deny)
+        return {
+            name: {"allow": sorted(values - denied[name]), "deny": sorted(denied[name])}
+            for name, values in sorted(allowed.items())
+        }
 
     def allows(self, peer: Peer, permission: str, resource: str) -> bool:
         allowed = False

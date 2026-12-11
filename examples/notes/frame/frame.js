@@ -16,7 +16,7 @@ window.initializeIsolation = async (encodedKey, session, windowId) => {
     if (event.data?.transport !== "serpens" || request?.session !== session || request.v !== 1) return;
     queue = queue.then(async () => {
       try {
-        if (!["hello", "invoke", "subscribe", "unsubscribe", "cancel"].includes(request.type)) return;
+        if (!["hello", "invoke", "subscribe", "unsubscribe", "cancel", "event_ack"].includes(request.type)) return;
         if (request.command === "notes.read" && request.args?.id === "policy-denied") {
           window.parent.postMessage({ transport: "serpens", denied: request.id, session }, appOrigin);
           return;

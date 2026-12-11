@@ -1,20 +1,39 @@
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 import json
+from math import isfinite
 import secrets
+from typing import TYPE_CHECKING
 
 from .authority import Authority, Peer
 from .isolation import IsolationChannel
+from serpens.resources import Resources
 from serpens.runtime import CommandContext, Completion, Runtime
+
+if TYPE_CHECKING:
+    from serpens.app import AppHandle, WindowHandle
 
 
 @dataclass(frozen=True)
 class Command:
     permission: str
     scope_argument: str
-    fields: set[str]
+    fields: set[str] | Mapping[str, type]
     handler: Callable[..., dict]
     with_context: bool = False
+
+    def __post_init__(self):
+        if isinstance(self.fields, Mapping):
+            types = dict(self.fields)
+        else:
+            types = dict.fromkeys(self.fields, str)
+        if types.get(self.scope_argument) is not str:
+            raise ValueError("Command scope must name a string argument")
+        if "context" in types or any(
+            kind not in (str, int, float, bool, list, dict, type(None)) for kind in types.values()
+        ):
+            raise ValueError("Command fields must use JSON types and exclude context")
+        object.__setattr__(self, "fields", types)
 
 
 @dataclass(frozen=True)
@@ -23,12 +42,23 @@ class Topic:
     scope_field: str
 
 
+def _matches_type(value, kind: type) -> bool:
+    if kind is float and type(value) in (int, float):
+        try:
+            return isfinite(value)
+        except OverflowError:
+            return False
+    return type(value) is kind
+
+
 class Session:
     """Routes messages for one committed document. The host supplies its identity."""
 
     def __init__(
         self, mode: str, window: str, peer: Peer, authority: Authority, trace: list,
         commands: Mapping[str, Command], topics: Mapping[str, Topic], runtime: Runtime,
+        window_handle: Callable[[str], "WindowHandle"] | None = None,
+        app_handle: "AppHandle | None" = None,
     ):
         self.id = secrets.token_hex(16)
         self.peer = peer
@@ -38,10 +68,14 @@ class Session:
         self.commands = commands
         self.topics = topics
         self.runtime = runtime
+        self.resources = Resources()
+        self.window_handle = window_handle(self.id) if window_handle is not None else None
+        self.app_handle = app_handle
         self.ready = False
         self.closed = False
         self.pending: dict[str, str] = {}
         self.subscriptions: dict[str, tuple[str, str]] = {}
+        self.unacknowledged_events: dict[str, str] = {}
 
     def record(self, stage: str, operation: str, request: str | None = None) -> None:
         self.trace.append({"stage": stage, "window": self.peer.window, "operation": operation, "id": request})
@@ -71,19 +105,25 @@ class Session:
             return None
         if kind == "cancel":
             return self.cancel(request)
+        if kind == "event_ack":
+            self.unacknowledged_events.pop(request, None)
+            return None
         if request in self.pending:
             return None
         command_name = message.get("command")
         if kind == "invoke" and isinstance(command_name, str) and command_name in self.commands:
             command = self.commands[command_name]
             args = message.get("args")
-            if not isinstance(args, dict) or set(args) != command.fields or any(
-                not isinstance(value, str) for value in args.values()
+            if not isinstance(args, dict) or args.keys() != command.fields.keys() or any(
+                not _matches_type(args[field], kind) for field, kind in command.fields.items()
             ):
                 return self.error(request, "INVALID_ARGUMENT")
             if not self.authorize(request, command.permission, args[command.scope_argument]):
                 return self.error(request, "PERMISSION_DENIED")
-            context = CommandContext()
+            context = CommandContext(self.resources, self.window_handle, self.app_handle)
+            for field, kind in command.fields.items():
+                if kind is float:
+                    args[field] = float(args[field])
             if command.with_context:
                 args["context"] = context
             if len(self.pending) >= 8 or not self.runtime.submit(
@@ -114,6 +154,9 @@ class Session:
             if not isinstance(subscription, str) or subscription not in self.subscriptions:
                 return self.error(request, "INVALID_ARGUMENT")
             del self.subscriptions[subscription]
+            self.unacknowledged_events = {
+                event: owner for event, owner in self.unacknowledged_events.items() if owner != subscription
+            }
             return self.message("result", id=request, value=None)
         return self.error(request, "INVALID_ARGUMENT")
 
@@ -150,6 +193,8 @@ class Session:
             self.runtime.cancel((self.id, request))
         self.pending.clear()
         self.subscriptions.clear()
+        self.unacknowledged_events.clear()
+        self.runtime.cleanup_resources(self.resources)
 
     def authorize(self, request: str, permission: str, collection: str) -> bool:
         allowed = self.authority.allows(self.peer, permission, collection)
@@ -159,12 +204,22 @@ class Session:
     def events(self, topic_name: str, payload: dict) -> list[dict]:
         topic = self.topics[topic_name]
         scope = payload.get(topic.scope_field)
-        if not isinstance(scope, str) or not self.authority.allows(self.peer, topic.permission, scope):
+        if not self.ready or not isinstance(scope, str) or not self.authority.allows(self.peer, topic.permission, scope):
             return []
-        return [
-            self.message("event", subscription=subscription, topic=topic_name, payload=payload)
-            for subscription, entry in self.subscriptions.items() if entry == (topic_name, scope)
-        ]
+        available = 16 - len(self.unacknowledged_events)
+        messages = []
+        for subscription, entry in self.subscriptions.items():
+            if len(messages) >= available:
+                break
+            if entry == (topic_name, scope):
+                event_id = secrets.token_hex(16)
+                event = self.message("event", subscription=subscription, topic=topic_name,
+                                     event_id=event_id, payload=payload)
+                if len(json.dumps(event, allow_nan=False)) > 65536:
+                    break
+                self.unacknowledged_events[event_id] = subscription
+                messages.append(event)
+        return messages
 
     def message(self, kind: str, **fields) -> dict:
         return {"v": 1, "type": kind, "session": self.id, **fields}

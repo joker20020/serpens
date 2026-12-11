@@ -57,3 +57,24 @@ def test_async_cancellation_runs_cleanup_before_releasing_capacity():
         result = completions(runtime, 1)[0]
         assert cleaned.is_set()
         assert result.error == "CANCELLED"
+
+
+def test_close_cancels_detached_background_tasks():
+    cleaned = Event()
+    started = Event()
+
+    async def detached():
+        try:
+            started.set()
+            await asyncio.Event().wait()
+        finally:
+            cleaned.set()
+
+    async def launch():
+        asyncio.create_task(detached())
+
+    with Runtime() as runtime:
+        assert runtime.submit(("doc", "launch"), launch, {}, CommandContext())
+        assert started.wait(2)
+        completions(runtime, 1)
+    assert cleaned.is_set()

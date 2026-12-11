@@ -8,6 +8,12 @@ import inspect
 import logging
 from queue import Empty, SimpleQueue
 from threading import Event, Thread
+from typing import TYPE_CHECKING
+
+from serpens.resources import Resources
+
+if TYPE_CHECKING:
+    from serpens.app import AppHandle, WindowHandle
 
 
 _log = logging.getLogger(__name__)
@@ -16,6 +22,9 @@ RequestKey = tuple[str, str]
 
 @dataclass
 class CommandContext:
+    resources: Resources | None = None
+    window: "WindowHandle | None" = None
+    app: "AppHandle | None" = None
     _cancelled: Event = field(default_factory=Event, init=False, repr=False)
 
     @property
@@ -51,6 +60,7 @@ class Runtime:
         self._jobs: dict[RequestKey, _Job] = {}
         self._completed: SimpleQueue[Completion] = SimpleQueue()
         self._pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="serpens-command")
+        self._cleanup = ThreadPoolExecutor(max_workers=1, thread_name_prefix="serpens-cleanup")
         self._loop = asyncio.new_event_loop()
         self._thread = Thread(target=self._run_loop, name="serpens-async", daemon=True)
         self._closed = False
@@ -127,6 +137,11 @@ class Runtime:
         if job.asynchronous:
             self._loop.call_soon_threadsafe(self._cancel_async, job)
 
+    def cleanup_resources(self, resources: Resources) -> None:
+        callbacks = resources.retire()
+        if callbacks:
+            self._cleanup.submit(Resources.cleanup, callbacks)
+
     @staticmethod
     def _cancel_async(job: _Job) -> None:
         if job.task is not None:
@@ -136,12 +151,17 @@ class Runtime:
         if self._closed:
             return
         self._closed = True
+        jobs = tuple(self._jobs.values())
         for key in self._jobs:
             self.cancel(key)
         self._pool.shutdown(wait=False, cancel_futures=True)
+        self._cleanup.shutdown(wait=False)
 
         async def finish():
             pending = asyncio.all_tasks() - {asyncio.current_task()}
+            tracked = {job.task for job in jobs if job.asynchronous}
+            for task in pending - tracked:
+                task.cancel()
             if pending:
                 await asyncio.gather(*pending, return_exceptions=True)
             self._loop.stop()

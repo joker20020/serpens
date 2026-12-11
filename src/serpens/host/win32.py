@@ -27,6 +27,12 @@ create_window = api(
     c.c_int, c.c_int, c.c_int, c.c_int, w.HWND, w.HMENU, w.HINSTANCE, P,
 )
 destroy_window = api(user, "DestroyWindow", w.BOOL, w.HWND)
+is_window = api(user, "IsWindow", w.BOOL, w.HWND)
+show_window = api(user, "ShowWindow", w.BOOL, w.HWND, c.c_int)
+set_window_text = api(user, "SetWindowTextW", w.BOOL, w.HWND, W)
+get_window_text = api(user, "GetWindowTextW", c.c_int, w.HWND, W, c.c_int)
+get_window_data = api(user, "GetWindowLongPtrW", c.c_ssize_t, w.HWND, c.c_int)
+set_window_data = api(user, "SetWindowLongPtrW", c.c_ssize_t, w.HWND, c.c_int, c.c_ssize_t)
 client_rect = api(user, "GetClientRect", w.BOOL, w.HWND, PTR(w.RECT))
 peek_message = api(user, "PeekMessageW", w.BOOL, PTR(w.MSG), w.HWND, w.UINT, w.UINT, w.UINT)
 translate_message = api(user, "TranslateMessage", w.BOOL, PTR(w.MSG))
@@ -39,6 +45,18 @@ free = api(ole, "CoTaskMemFree", None, P)
 def check(status):
     if status < 0:
         raise OSError(f"WebView2 HRESULT 0x{status & 0xffffffff:08X}")
+
+
+def webview2_version(loader):
+    query_version = api(
+        c.WinDLL(str(loader)), "GetAvailableCoreWebView2BrowserVersionString", HRESULT, W, PTR(P)
+    )
+    version = P()
+    check(query_version(None, c.byref(version)))
+    try:
+        return c.wstring_at(version)
+    finally:
+        free(version)
 
 
 def method(interface, slot, result, signature, *args):

@@ -7,8 +7,8 @@ export class Bridge {
   #next = 0;
   #pending = new Map();
   #listeners = new Map();
-  #onReady;
-  #ready = new Promise((resolve) => { this.#onReady = resolve; });
+  #ready = false;
+  #waiting = new Set();
 
   constructor() {
     this.#native.addEventListener("message", ({ data }) => {
@@ -17,8 +17,18 @@ export class Bridge {
         return;
       }
       if (data?.session !== this.#session) return;
-      if (data.type === "ready") this.#onReady();
-      if (data.type === "event") this.#listeners.get(data.subscription)?.(data.payload);
+      if (data.type === "ready") {
+        this.#ready = true;
+        for (const dispatch of this.#waiting) dispatch();
+        this.#waiting.clear();
+      }
+      if (data.type === "event") {
+        const handler = this.#listeners.get(data.subscription);
+        Promise.resolve()
+          .then(() => handler?.(data.payload))
+          .catch((error) => console.error("Serpens event listener failed", error))
+          .finally(() => this.#send({ type: "event_ack", id: data.event_id }));
+      }
       const request = this.#pending.get(data.id);
       if (data.type === "result") request?.resolve(data.value);
       if (data.type === "error") request?.reject(new Error(data.error.code));
@@ -53,33 +63,50 @@ export class Bridge {
     else this.#native.postMessage(request);
   }
 
-  async #request(message, onResult, options = {}) {
+  #request(message, onResult, options = {}) {
     const { signal, timeoutMs = 5000 } = options;
-    if (signal?.aborted) throw new Error("CANCELLED");
-    await this.#ready;
-    if (signal?.aborted) throw new Error("CANCELLED");
-    const id = String(++this.#next);
     return new Promise((resolve, reject) => {
-      const abort = () => this.#send({ type: "cancel", id });
+      let id;
       const settle = (callback, value) => {
         clearTimeout(timeout);
         signal?.removeEventListener("abort", abort);
+        this.#waiting.delete(dispatch);
         this.#pending.delete(id);
         callback(value);
       };
+      const abort = () => {
+        if (id) this.#send({ type: "cancel", id });
+        else settle(reject, new Error("CANCELLED"));
+      };
+      const dispatch = () => {
+        id = String(++this.#next);
+        this.#pending.set(id, {
+          resolve: (value) => {
+            onResult?.(value);
+            settle(resolve, value);
+          },
+          reject: (error) => settle(reject, error),
+        });
+        try {
+          this.#send({ ...message, id });
+        } catch (error) {
+          settle(reject, error);
+        }
+      };
       const timeout = setTimeout(() => {
-        if (message.type === "invoke") abort();
-        settle(reject, new Error("IPC_TIMEOUT"));
+        try {
+          if (id && message.type === "invoke") abort();
+        } finally {
+          settle(reject, new Error("IPC_TIMEOUT"));
+        }
       }, timeoutMs);
+      if (signal?.aborted) {
+        abort();
+        return;
+      }
       signal?.addEventListener("abort", abort, { once: true });
-      this.#pending.set(id, {
-        resolve: (value) => {
-          onResult?.(value);
-          settle(resolve, value);
-        },
-        reject: (error) => settle(reject, error),
-      });
-      this.#send({ ...message, id });
+      if (this.#ready) dispatch();
+      else this.#waiting.add(dispatch);
     });
   }
 

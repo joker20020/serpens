@@ -9,17 +9,19 @@ import json
 from pathlib import Path
 import secrets
 import time
-import tomllib
 import uuid
 
+from serpens.app import AppHandle, UiQueue, WindowHandle
+from serpens.config import ProjectConfig
 from serpens.ipc.authority import Authority, Peer
 from serpens.ipc.protocol import Session
 from serpens.runtime import Runtime
 
 from .win32 import (
     Callback, HRESULT, P, PTR, TOKEN, W, add_ref, api, call, check, client_rect,
-    co_initialize, co_uninitialize, create_window, destroy_window, dispatch_message,
-    output, peek_message, query, release, string, translate_message,
+    co_initialize, co_uninitialize, create_window, destroy_window, dispatch_message, get_window_data,
+    is_window, output, peek_message, query, release, set_window_data, set_window_text, show_window,
+    string, translate_message,
 )
 
 
@@ -30,26 +32,29 @@ FRAME_URL = FRAME_ORIGIN + "/index.html"
 ICORE3 = "a0d6df20-3b92-416d-aa0c-437a9c727857"
 ICORE4 = "20d02d59-6df2-42dc-bd06-f98a694b1302"
 IFRAME2 = "7a6a5834-d185-4dbf-b63f-4a9bc43107d4"
+GWLP_USERDATA = -21
 
 
 class WindowsApp:
     def __init__(self, loader: Path, assets: Path, profile: Path, mode: str | None = None,
-                 *, commands, topics):
-        if mode is None:
-            config = assets / "serpens.toml"
-            settings = tomllib.loads(config.read_text(encoding="utf-8")) if config.is_file() else {}
-            mode = settings.get("security", {}).get("ipc", {}).get("mode", "brownfield")
-        if mode not in {"brownfield", "isolation"}:
-            raise ValueError("Unknown IPC mode")
-        self.mode = mode
+                 *, commands, topics, visible=False, trace_limit=None):
+        self.config = ProjectConfig.load(assets, mode=mode)
+        self.mode = self.config.mode
         self.loader = loader.resolve(strict=True)
-        self.assets = assets.resolve(strict=True)
+        self.assets = self.config.root
         self.profile = profile.resolve()
-        self.authority = Authority.load(assets / "capabilities.toml")
-        self.commands = commands
-        self.topics = topics
+        self.commands = dict(commands)
+        self.topics = dict(topics)
+        self.authority = Authority.load(
+            self.config.authority,
+            permissions={entry.permission for entry in (*self.commands.values(), *self.topics.values())},
+            windows=set(self.config.windows),
+        )
+        self.ui = UiQueue()
+        self.handle = AppHandle(lambda topic, payload: self.ui.submit(lambda: self.emit(topic, payload)))
+        self.visible = visible
         self.windows = {}
-        self.trace = []
+        self.trace = [] if trace_limit is None else deque(maxlen=trace_limit)
         self.callbacks = []
         self.retired_frames = deque()
         self.closing = False
@@ -71,9 +76,10 @@ class WindowsApp:
             ) as completion:
                 check(create_environment(None, str(self.profile), None, completion))
             self.wait(lambda: self.environment is not None, "WebView2 environment")
-            for label in ("main", "settings"):
+            for label in self.config.windows:
                 self.windows[label] = Window(self, label)
-                self.windows[label].start()
+            for window in self.windows.values():
+                window.start()
             self.wait(lambda: all(window.ready for window in self.windows.values()), "document handshake")
             return self
         except BaseException as error:
@@ -82,6 +88,7 @@ class WindowsApp:
 
     def __exit__(self, exc_type, *_):
         self.closing = True
+        self.ui.close()
         errors = []
         try:
             for window in reversed(list(self.windows.values())):
@@ -122,7 +129,7 @@ class WindowsApp:
             self.error = error
 
     def wait(self, condition, what, timeout=12.0):
-        deadline = time.monotonic() + timeout
+        deadline = time.monotonic() + timeout if timeout is not None else None
         message = w.MSG()
         while True:
             for _ in range(64):
@@ -134,14 +141,26 @@ class WindowsApp:
                 window, frame = self.retired_frames.popleft()
                 window.release_frame(frame)
             self.callbacks[:] = [callback for callback in self.callbacks if callback.references]
+            for label, window in tuple(self.windows.items()):
+                if not window.alive:
+                    window.close()
+                    del self.windows[label]
+                elif window.controller_aborted:
+                    raise OSError(f"WebView2 controller creation was aborted for {label}")
+                else:
+                    window.update_bounds()
+            self.ui.drain()
             self.deliver_completions()
             if self.error is not None:
                 raise self.error
             if condition():
                 return
-            if time.monotonic() >= deadline:
+            if deadline is not None and time.monotonic() >= deadline:
                 raise TimeoutError(f"Timed out waiting for {what} ({self.mode})")
             time.sleep(0.005)
+
+    def serve(self):
+        self.wait(lambda: not self.windows, "last window to close", timeout=None)
 
     def deliver_completions(self):
         sessions = {window.session.id: window for window in self.windows.values() if window.session}
@@ -178,12 +197,27 @@ class Window:
         self.navigation = None
         self.bound_frame_session = None
         self.events = []
+        self.bounds = None
+        self.closed = False
+        self.controller_aborted = False
         self.hwnd = create_window(
             0, "Static", f"Serpens · {label}", 0x00CF0000, 100, 100, 640, 480,
             None, None, None, None,
         )
         if not self.hwnd:
             raise c.WinError(c.get_last_error())
+        c.set_last_error(0)
+        previous = set_window_data(self.hwnd, GWLP_USERDATA, id(self))
+        if previous == 0 and c.get_last_error():
+            error = c.WinError(c.get_last_error())
+            destroy_window(self.hwnd)
+            raise error
+        if app.visible:
+            show_window(self.hwnd, 5)  # SW_SHOW
+
+    @property
+    def alive(self):
+        return is_window(self.hwnd) and get_window_data(self.hwnd, GWLP_USERDATA) == id(self)
 
     @property
     def ready(self):
@@ -196,9 +230,15 @@ class Window:
             call(self.app.environment, 3, (w.HWND, P), self.hwnd, completion)
 
     def controller_ready(self, status, controller):
-        if self.app.closing:
+        if self.closed or self.app.closing or not self.alive:
+            if status >= 0 and controller:
+                call(controller, 24, ())  # Close a controller that completed after window teardown.
             return
-        check(status)
+        if status == -2147467260:  # E_ABORT can arrive inside DestroyWindow, before the HWND is invalid.
+            self.controller_aborted = True
+            return
+        if status < 0:
+            raise OSError(f"WebView2 controller for {self.label} returned HRESULT 0x{status & 0xffffffff:08X}")
         add_ref(controller)
         self.controller = controller
         self.view = output(controller, 25, P)  # get_CoreWebView2
@@ -214,7 +254,7 @@ class Window:
             self.map_folder(view3, APP_ORIGIN, root)
             self.map_folder(view3, "https://sdk.serpens.invalid", self.app.assets / "sdk", 1)
             if self.app.mode == "isolation":
-                frame_assets = self.app.assets / "frame"
+                frame_assets = self.app.config.isolation_dir
                 if not all((frame_assets / asset).is_file() for asset in ("index.html", "frame.js")):
                     raise FileNotFoundError("Isolation assets are missing")
                 # Allow the cross-origin frame navigation and keep CORS reads denied.
@@ -229,13 +269,31 @@ class Window:
         self.listen(self.view, 23, "15e1c6a3-c72a-4df3-91d7-d097fbec6bfd", self.block_permission)
         self.view4 = query(self.view, ICORE4)
         self.listen(self.view4, 73, "38059770-9baa-11eb-a8b3-0242ac130003", self.frame_created)
-        bounds = w.RECT()
-        client_rect(self.hwnd, c.byref(bounds))
-        call(controller, 6, (w.RECT,), bounds)
+        self.update_bounds()
         if self.app.mode == "isolation":
             self.install_frame_bootstrap()
         else:
             self.navigate()
+
+    def update_bounds(self):
+        if self.controller is None:
+            return
+        rectangle = w.RECT()
+        if client_rect(self.hwnd, c.byref(rectangle)):
+            bounds = (rectangle.left, rectangle.top, rectangle.right, rectangle.bottom)
+            if bounds != self.bounds:
+                call(self.controller, 6, (w.RECT,), rectangle)
+                self.bounds = bounds
+
+    def handle(self, session_id):
+        def set_title(title):
+            def update():
+                if self.session is None or self.session.id != session_id or not self.alive:
+                    raise RuntimeError("Window document is closed")
+                if not set_window_text(self.hwnd, title):
+                    raise c.WinError(c.get_last_error())
+            return self.app.ui.submit(update)
+        return WindowHandle(self.label, set_title)
 
     def navigate(self):
         call(self.view, 5, (W,), APP_URL)
@@ -268,7 +326,7 @@ class Window:
         }})()"""
 
         def installed(status, _):
-            if not self.app.closing:
+            if not self.closed and not self.app.closing and self.alive:
                 check(status)
                 self.navigate()
 
@@ -303,6 +361,7 @@ class Window:
         self.session = Session(
             self.app.mode, self.identity, Peer(self.label, "windows", "app"),
             self.app.authority, self.app.trace, self.app.commands, self.app.topics, self.app.runtime,
+            self.handle, self.app.handle,
         )
         if self.session.channel:
             self.frame_name = f"serpens-{uuid.uuid4().hex}"
@@ -418,7 +477,8 @@ class Window:
 
     def execute(self, script, done=None, frame=None, session_id=None):
         def completed(status, result):
-            if self.app.closing or (session_id and (self.session is None or self.session.id != session_id)):
+            if (self.closed or self.app.closing
+                    or (session_id and (self.session is None or self.session.id != session_id))):
                 return
             check(status)
             if done:
@@ -472,6 +532,9 @@ class Window:
                 pass
 
     def close(self):
+        if self.closed:
+            return
+        self.closed = True
         self.revoke_session()
         self.bound_frame_session = None
         try:
@@ -485,4 +548,5 @@ class Window:
             for interface in (self.view4, self.view, self.controller):
                 release(interface)
             self.view4 = self.view = self.controller = None
-            destroy_window(self.hwnd)
+            if self.alive:
+                destroy_window(self.hwnd)
