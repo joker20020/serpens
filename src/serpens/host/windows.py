@@ -1,0 +1,467 @@
+"""Direct WebView2 adapter for the Windows IPC milestone."""
+
+import base64
+from collections import deque
+from contextlib import contextmanager
+import ctypes as c
+from ctypes import wintypes as w
+import json
+from pathlib import Path
+import secrets
+import time
+import tomllib
+import uuid
+
+from serpens.ipc.authority import Authority, Peer
+from serpens.ipc.protocol import Session
+
+from .win32 import (
+    Callback, HRESULT, P, PTR, TOKEN, W, add_ref, api, call, check, client_rect,
+    co_initialize, co_uninitialize, create_window, destroy_window, dispatch_message,
+    output, peek_message, query, release, string, translate_message,
+)
+
+
+APP_ORIGIN = "https://app.serpens.invalid"
+APP_URL = APP_ORIGIN + "/index.html"
+FRAME_ORIGIN = "https://isolation.serpens.invalid"
+FRAME_URL = FRAME_ORIGIN + "/index.html"
+ICORE3 = "a0d6df20-3b92-416d-aa0c-437a9c727857"
+ICORE4 = "20d02d59-6df2-42dc-bd06-f98a694b1302"
+IFRAME2 = "7a6a5834-d185-4dbf-b63f-4a9bc43107d4"
+
+
+class WindowsApp:
+    def __init__(self, loader: Path, assets: Path, profile: Path, mode: str | None = None,
+                 *, commands, topics):
+        if mode is None:
+            config = assets / "serpens.toml"
+            settings = tomllib.loads(config.read_text(encoding="utf-8")) if config.is_file() else {}
+            mode = settings.get("security", {}).get("ipc", {}).get("mode", "brownfield")
+        if mode not in {"brownfield", "isolation"}:
+            raise ValueError("Unknown IPC mode")
+        self.mode = mode
+        self.loader = loader.resolve(strict=True)
+        self.assets = assets.resolve(strict=True)
+        self.profile = profile.resolve()
+        self.authority = Authority.load(assets / "capabilities.toml")
+        self.commands = commands
+        self.topics = topics
+        self.windows = {}
+        self.trace = []
+        self.callbacks = []
+        self.retired_frames = deque()
+        self.closing = False
+        self.error = None
+        self.environment = None
+        self.engine_version = None
+
+    def __enter__(self):
+        check(co_initialize(None, 2))  # COINIT_APARTMENTTHREADED
+        try:
+            self.dll = c.WinDLL(str(self.loader))
+            create_environment = api(
+                self.dll, "CreateCoreWebView2EnvironmentWithOptions", HRESULT, W, W, P, P
+            )
+            with self.callback(
+                "4e8a3389-c9d8-4bd2-b6b5-124fee6cc14d", (HRESULT, P), self.environment_ready
+            ) as completion:
+                check(create_environment(None, str(self.profile), None, completion))
+            self.wait(lambda: self.environment is not None, "WebView2 environment")
+            for label in ("main", "settings"):
+                self.windows[label] = Window(self, label)
+                self.windows[label].start()
+            self.wait(lambda: all(window.ready for window in self.windows.values()), "document handshake")
+            return self
+        except BaseException:
+            self.__exit__(None, None, None)
+            raise
+
+    def __exit__(self, exc_type, *_):
+        self.closing = True
+        errors = []
+        try:
+            for window in reversed(list(self.windows.values())):
+                try:
+                    window.close()
+                except OSError as error:
+                    errors.append(error)
+        finally:
+            self.retired_frames.clear()
+            environment, self.environment = self.environment, None
+            release(environment)
+            co_uninitialize()
+            self.callbacks.clear()
+        if errors and exc_type is None:
+            raise ExceptionGroup("Failed to close WebView2 windows", errors)
+
+    def environment_ready(self, status, environment):
+        if self.closing:
+            return
+        check(status)
+        add_ref(environment)
+        self.environment = environment
+        self.engine_version = string(environment, 5)  # get_BrowserVersionString
+
+    @contextmanager
+    def callback(self, iid, signature, handler):
+        callback = Callback(iid, signature, handler, self.callback_error)
+        self.callbacks.append(callback)
+        try:
+            yield callback.pointer
+        finally:
+            callback.references -= 1  # Release the registering caller's reference.
+
+    def callback_error(self, error):
+        if self.error is None:
+            self.error = error
+
+    def wait(self, condition, what, timeout=12.0):
+        deadline = time.monotonic() + timeout
+        message = w.MSG()
+        while True:
+            for _ in range(64):
+                if not peek_message(c.byref(message), None, 0, 0, 1):  # PM_REMOVE
+                    break
+                translate_message(c.byref(message))
+                dispatch_message(c.byref(message))
+            while self.retired_frames:
+                window, frame = self.retired_frames.popleft()
+                window.release_frame(frame)
+            self.callbacks[:] = [callback for callback in self.callbacks if callback.references]
+            if self.error is not None:
+                raise self.error
+            if condition():
+                return
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f"Timed out waiting for {what} ({self.mode})")
+            time.sleep(0.005)
+
+    def emit(self, topic, payload):
+        count = 0
+        for window in self.windows.values():
+            if window.ready:
+                events = window.session.events(topic, payload)
+                for event in events:
+                    window.send(event)
+                count += len(events)
+        return count
+
+
+class Window:
+    def __init__(self, app, label):
+        self.app = app
+        self.label = label
+        self.identity = uuid.uuid4().hex
+        self.controller = self.view = self.view4 = None
+        self.session = None
+        self.frame = None
+        self.frame_navigation = None
+        self.frame_name = None
+        self.bootstrap_token = secrets.token_hex(32)
+        self.frames = set()
+        self.navigation = None
+        self.bound_frame_session = None
+        self.events = []
+        self.hwnd = create_window(
+            0, "Static", f"Serpens · {label}", 0x00CF0000, 100, 100, 640, 480,
+            None, None, None, None,
+        )
+        if not self.hwnd:
+            raise c.WinError(c.get_last_error())
+
+    @property
+    def ready(self):
+        return self.session is not None and self.session.ready
+
+    def start(self):
+        with self.app.callback(
+            "6c4819f3-c9b7-4260-8127-c9f5bde7f68c", (HRESULT, P), self.controller_ready
+        ) as completion:
+            call(self.app.environment, 3, (w.HWND, P), self.hwnd, completion)
+
+    def controller_ready(self, status, controller):
+        if self.app.closing:
+            return
+        check(status)
+        add_ref(controller)
+        self.controller = controller
+        self.view = output(controller, 25, P)  # get_CoreWebView2
+        settings = output(self.view, 3, P)
+        try:
+            for slot in (8, 12, 14, 16):  # dialogs, devtools, menus, host objects
+                call(settings, slot, (w.BOOL,), False)
+        finally:
+            release(settings)
+        view3 = query(self.view, ICORE3)
+        try:
+            root = self.app.assets / self.app.mode
+            self.map_folder(view3, APP_ORIGIN, root)
+            self.map_folder(view3, "https://sdk.serpens.invalid", self.app.assets / "sdk", 1)
+            if self.app.mode == "isolation":
+                frame_assets = self.app.assets / "frame"
+                if not all((frame_assets / asset).is_file() for asset in ("index.html", "frame.js")):
+                    raise FileNotFoundError("Isolation assets are missing")
+                # Allow the cross-origin frame navigation and keep CORS reads denied.
+                self.map_folder(view3, FRAME_ORIGIN, frame_assets, 2)
+        finally:
+            release(view3)
+        self.listen(self.view, 7, "9adbe429-f36d-432b-9ddc-f8881fbd76e3", self.navigating)
+        self.listen(self.view, 15, "d33a35bf-1c49-4f98-93ab-006e0533fe1c", self.navigated)
+        self.listen(self.view, 25, "79e0aea4-990b-42d9-aa1d-0fcc2e5bc7f1", self.renderer_failed)
+        self.listen(self.view, 34, "57213f19-00e6-49fa-8e07-898ea01ecbd2", self.receive)
+        self.listen(self.view, 44, "d4c185fe-c81c-4989-97af-2d3fa7ab5651", self.block_new_window)
+        self.listen(self.view, 23, "15e1c6a3-c72a-4df3-91d7-d097fbec6bfd", self.block_permission)
+        self.view4 = query(self.view, ICORE4)
+        self.listen(self.view4, 73, "38059770-9baa-11eb-a8b3-0242ac130003", self.frame_created)
+        bounds = w.RECT()
+        client_rect(self.hwnd, c.byref(bounds))
+        call(controller, 6, (w.RECT,), bounds)
+        if self.app.mode == "isolation":
+            self.install_frame_bootstrap()
+        else:
+            self.navigate()
+
+    def navigate(self):
+        call(self.view, 5, (W,), APP_URL)
+
+    def install_frame_bootstrap(self):
+        # Capture DOM methods before application scripts execute. The later native call
+        # can only create the pinned isolation document, once per top-level document.
+        script = f"""(() => {{
+            if (window !== window.top || location.href !== {json.dumps(APP_URL)}) return;
+            const expected = {json.dumps(self.bootstrap_token)};
+            const create = document.createElement.bind(document);
+            const append = Function.prototype.call.bind(Node.prototype.appendChild);
+            const set = Function.prototype.call.bind(Element.prototype.setAttribute);
+            const getBody = Object.getOwnPropertyDescriptor(Document.prototype, "body").get.bind(document);
+            let used = false;
+            Object.defineProperty(window, "__serpensCreateIsolation", {{
+                value(token, name) {{
+                    if (used || token !== expected) return false;
+                    used = true;
+                    const frame = create("iframe");
+                    set(frame, "id", "serpens-isolation");
+                    set(frame, "name", name);
+                    set(frame, "sandbox", "allow-scripts allow-same-origin");
+                    set(frame, "hidden", "");
+                    set(frame, "src", {json.dumps(FRAME_URL)});
+                    append(getBody(), frame);
+                    return true;
+                }},
+            }});
+        }})()"""
+
+        def installed(status, _):
+            if not self.app.closing:
+                check(status)
+                self.navigate()
+
+        with self.app.callback(
+            "b99369f3-9b11-47b5-bc6f-8e7895fcea17", (HRESULT, W), installed
+        ) as done:
+            call(self.view, 27, (W, P), script, done)
+
+    @staticmethod
+    def map_folder(view3, origin, directory, access=0):
+        call(view3, 71, (W, W, c.c_int), origin.removeprefix("https://"), str(directory), access)
+
+    def listen(self, interface, slot, iid, handler):
+        token = TOKEN()
+        with self.app.callback(iid, (P, P), handler) as callback:
+            call(interface, slot, (P, PTR(TOKEN)), callback, c.byref(token))
+        self.events.append((interface, slot + 1, token))
+
+    def navigating(self, _, args):
+        if string(args, 3) != APP_URL:
+            call(args, 8, (w.BOOL,), True)
+            return
+        self.session = None
+        self.frame = self.frame_navigation = self.bound_frame_session = self.frame_name = None
+        self.navigation = output(args, 9, c.c_uint64)
+
+    def navigated(self, _, args):
+        if not output(args, 3, w.BOOL) or output(args, 5, c.c_uint64) != self.navigation:
+            return
+        if string(self.view, 4) != APP_URL:
+            return
+        self.session = Session(
+            self.app.mode, self.identity, Peer(self.label, "windows", "app"),
+            self.app.authority, self.app.trace, self.app.commands, self.app.topics,
+        )
+        if self.session.channel:
+            self.frame_name = f"serpens-{uuid.uuid4().hex}"
+            arguments = json.dumps([self.bootstrap_token, self.frame_name])
+            self.execute(
+                f"window.__serpensCreateIsolation(...{arguments})",
+                session_id=self.session.id,
+            )
+        else:
+            self.send(self.session.message("bootstrap"))
+
+    def frame_created(self, _, args):
+        if self.session:
+            self.session.record("native", "frame_created")
+        frame = output(args, 3, P)
+        try:
+            frame2 = query(frame, IFRAME2)
+        finally:
+            release(frame)
+        self.frames.add(frame2)
+        try:
+            # Hold the interface until its event tokens have been removed.
+            self.listen(frame2, 11, "e79908bf-2d5d-4968-83db-263fea2c1da3",
+                        lambda _, event: self.frame_navigating(frame2, event))
+            self.listen(frame2, 17, "38d9520d-340f-4d1e-a775-43fce9753683",
+                        lambda _, event: self.frame_loaded(frame2, event))
+            self.listen(frame2, 8, "59dd7b4c-9baa-11eb-a8b3-0242ac130003",
+                        lambda *_: self.frame_destroyed(frame2))
+        except BaseException:
+            self.release_frame(frame2)
+            raise
+
+    def frame_navigating(self, frame, args):
+        exact_source = string(args, 3) == FRAME_URL
+        if self.session:
+            self.session.record("native", "isolation_navigation" if exact_source else "other_frame_navigation")
+        if (
+            self.session is None or self.session.channel is None
+            or self.frame is not None or not exact_source or string(frame, 3) != self.frame_name
+        ):
+            call(args, 8, (w.BOOL,), True)
+            return
+        self.frame = frame
+        self.bound_frame_session = self.session
+        self.frame_navigation = output(args, 9, c.c_uint64)
+
+    def frame_loaded(self, frame, args):
+        if self.session:
+            self.session.record("native", "frame_dom_loaded")
+        if (self.frame != frame or self.session is None or self.session != self.bound_frame_session
+                or output(args, 3, c.c_uint64) != self.frame_navigation):
+            return
+        channel = self.session.channel
+        session_id = channel.session
+        key = base64.b64encode(channel.key).decode("ascii")
+        arguments = json.dumps([key, session_id, channel.window])
+        self.execute(
+            f"""(() => {{
+                if (location.href !== {json.dumps(FRAME_URL)}) return "unexpected_document";
+                if (typeof window.initializeIsolation !== "function") return "policy_unavailable";
+                window.initializeIsolation(...{arguments});
+                return "policy_started";
+            }})()""",
+            lambda result: self.record_frame_bootstrap(session_id, result),
+            frame=frame,
+            session_id=session_id,
+        )
+
+    def record_frame_bootstrap(self, session, result):
+        if self.session and self.session.id == session:
+            known = ("unexpected_document", "policy_unavailable", "policy_started")
+            self.session.record("native", result if result in known else "frame_script_failed")
+
+    def frame_destroyed(self, frame):
+        if frame == self.frame:
+            if self.session is self.bound_frame_session:
+                self.session = None
+            self.frame = self.frame_navigation = self.bound_frame_session = None
+        self.app.retired_frames.append((self, frame))
+
+    def renderer_failed(self, *_):
+        self.session = None
+        self.frame = self.frame_navigation = self.bound_frame_session = self.frame_name = None
+
+    @staticmethod
+    def block_new_window(_, args):
+        call(args, 6, (w.BOOL,), True)
+
+    @staticmethod
+    def block_permission(_, args):
+        call(args, 7, (c.c_int,), 2)  # COREWEBVIEW2_PERMISSION_STATE_DENY
+
+    def receive(self, _, args):
+        if self.session is None or string(args, 3) != APP_URL:
+            return
+        response = self.session.receive(string(args, 4))
+        if response is not None:
+            self.send(response)
+
+    def reload(self):
+        previous = self.session
+        call(self.view, 31, ())  # Reload
+        self.app.wait(lambda: self.ready and self.session is not previous, "reloaded document handshake")
+
+    def send(self, message):
+        call(self.view, 32, (W,), json.dumps(message, ensure_ascii=True))
+        self.session.record("queued_for_page", message["type"], message.get("id"))
+
+    def execute(self, script, done=None, frame=None, session_id=None):
+        def completed(status, result):
+            if self.app.closing or (session_id and (self.session is None or self.session.id != session_id)):
+                return
+            check(status)
+            if done:
+                done(json.loads(result))
+
+        with self.app.callback("49511172-cc67-4bca-9923-137112f4c4cc", (HRESULT, W), completed) as callback:
+            call(frame or self.view, 19 if frame else 29, (W, P), script, callback)
+
+    def run(self, expression):
+        """Evaluate a test expression in the actual top-level renderer."""
+        self.evaluate(f"""
+            window.__e2e = null;
+            (async () => {{ try {{
+                window.__e2e = {{value: ({expression})}};
+            }} catch (error) {{ window.__e2e = {{error: String(error)}}; }} }})();
+            null;
+        """)
+        result = [None]
+
+        def poll():
+            result[0] = result[0] or self.evaluate("window.__e2e")
+            return result[0] is not None
+
+        self.app.wait(poll, "page test result")
+        if "error" in result[0]:
+            raise AssertionError(result[0]["error"])
+        return result[0]["value"]
+
+    def evaluate(self, expression):
+        result = []
+        self.execute(expression, result.append)
+        self.app.wait(lambda: bool(result), "script completion")
+        return result[0]
+
+    def release_frame(self, frame):
+        if frame not in self.frames:
+            return
+        self.frames.remove(frame)
+        events = [(interface, slot, token) for interface, slot, token in self.events if interface == frame]
+        self.events[:] = [event for event in self.events if event[0] != frame]
+        self.remove_events(events)
+        release(frame)
+
+    @staticmethod
+    def remove_events(events):
+        for interface, remove_slot, token in reversed(events):
+            try:
+                call(interface, remove_slot, (TOKEN,), token)
+            except OSError:
+                # An engine-closed frame can already have dropped its handlers.
+                pass
+
+    def close(self):
+        self.session = self.bound_frame_session = None
+        try:
+            for frame in tuple(self.frames):
+                self.release_frame(frame)
+            self.remove_events(self.events)
+            self.events.clear()
+            if self.controller:
+                call(self.controller, 24, ())  # Close
+        finally:
+            for interface in (self.view4, self.view, self.controller):
+                release(interface)
+            self.view4 = self.view = self.controller = None
+            destroy_window(self.hwnd)
