@@ -1,0 +1,4 @@
+.venv/
+.serpens/
+.artifacts/
+__pycache__/

@@ -4,9 +4,25 @@ Serpens 使用系统 WebView 渲染界面，由 Python 核心管理原生窗口�
 
 ## 开发与诊断
 
+从源码仓库创建默认模板。模板先提供一个启用本地笔记命令的窗口，IPC 默认使用 Brownfield。应用的开发、调试和构建均使用模板目录内的 `.venv`。将应用需要的依赖通过 `uv add` 安装到这个环境后，提交生成的 `uv.lock`。
+
+```powershell
+$serpensSource = (Get-Location).Path
+uv run --locked python scripts/new-desktop.py ../my-notes
+Set-Location ../my-notes
+uv venv
+uv add --no-editable $serpensSource
+uv run --locked python -m serpens dev
+```
+
+在 Ubuntu 上，改用 `uv venv --python /usr/bin/python3 --system-site-packages`，并按下文准备 GTK 与 WebKitGTK。Windows 启动前需设置下文的 WebView2 Loader 路径。
+
+## 笔记插件示例
+
 完成下面的 uv 和 WebView2 准备后，可直接运行笔记示例。`dev` 打开示例的两个原生窗口。`doctor` 显示当前解释器、IPC 模式、WebView2 版本和各窗口的有效授权。示例的 `app.py` 和 `serpens.toml` 展示了应用入口、命令及事件的注册方式。
 
 ```powershell
+uv sync --locked
 uv build --wheel --out-dir .artifacts/wheels examples/plugins/notes
 uv pip install --no-deps .artifacts/wheels/serpens_notes-0.1.0-py3-none-any.whl
 uv run --locked python -m serpens doctor --project examples/notes
@@ -64,5 +80,7 @@ uv run --locked python -m serpens build --project examples/notes --mode isolatio
 ```
 
 每份发行物带有 SHA256 文件清单并使用包内 Python。开发目录、用户缓存和应用数据不进入发行物。Windows 安装后可通过开始菜单启动。Ubuntu 安装后提供桌面入口和 `/usr/bin/serpens-notes`。
+
+如果 Ubuntu 上的 WebKitGTK 在启动时报告 `bwrap: setting up uid map: Permission denied`，可安装发行版的 `apparmor-profiles` 包并加载 Bubblewrap 专用配置 `sudo apparmor_parser -r /usr/share/apparmor/extra-profiles/bwrap-userns-restrict`。该配置只作用于 Bubblewrap。
 
 验证笔记示例的发行包时，在构建环境安装 NumPy，并启用 `process_commands = ["notes.read"]`。Windows 的 `scripts/verify-windows-install.ps1` 可验收指定安装器，并可附带一个更高版本验证升级。Ubuntu 的 GitHub Actions 在独立的 Wayland 和 X11 会话中安装同一份 deb，用隔离网络命名空间运行随包的验收入口。
