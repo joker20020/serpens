@@ -48,9 +48,9 @@ def verify_release(host):
     main.reload()
     if main.session.id == session or host.emit("notes.changed", {"collection": "personal"}) != 0:
         raise RuntimeError("A retired document subscription survived reload")
-    denied = {row["id"] for row in host.trace if row["stage"] == "denied"}
+    denied = {(row["session"], row["id"]) for row in host.trace if row["stage"] == "denied"}
     if len(denied) != 3 or any(
-        row["id"] in denied for row in host.trace if row["stage"] in {"handler", "worker_spawn"}
+        (row["session"], row["id"]) in denied for row in host.trace if row["stage"] in {"handler", "worker_spawn"}
     ):
         raise RuntimeError("A denied request escaped the Python permission boundary")
     started = {row["task"] for row in host.trace if row["stage"] == "worker_spawn"}
