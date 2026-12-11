@@ -21,6 +21,7 @@ class Command:
     fields: set[str] | Mapping[str, type]
     handler: Callable[..., dict]
     with_context: bool = False
+    result_fields: Mapping[str, type] | None = None
 
     def __post_init__(self):
         if isinstance(self.fields, Mapping):
@@ -40,6 +41,7 @@ class Command:
 class Topic:
     permission: str
     scope_field: str
+    fields: Mapping[str, type] | None = None
 
 
 def _matches_type(value, kind: type) -> bool:
@@ -170,12 +172,21 @@ class Session:
 
     def complete(self, result: Completion) -> dict | None:
         session, request = result.key
-        if session != self.id or self.pending.pop(request, None) is None:
+        if session != self.id:
+            return None
+        command = self.pending.pop(request, None)
+        if command is None:
             return None
         if result.error:
             return self.error(request, result.error)
         if result.value is None:
             return self.error(request, "NOT_FOUND")
+        fields = self.commands[command].result_fields
+        if fields is not None and (
+            not isinstance(result.value, dict) or result.value.keys() != fields.keys()
+            or any(not _matches_type(result.value[field], kind) for field, kind in fields.items())
+        ):
+            return self.error(request, "INTERNAL")
         response = self.message("result", id=request, value=result.value)
         try:
             size = len(json.dumps(response, allow_nan=False))
@@ -203,6 +214,11 @@ class Session:
 
     def events(self, topic_name: str, payload: dict) -> list[dict]:
         topic = self.topics[topic_name]
+        if topic.fields is not None and (
+            payload.keys() != topic.fields.keys()
+            or any(not _matches_type(payload[field], kind) for field, kind in topic.fields.items())
+        ):
+            return []
         scope = payload.get(topic.scope_field)
         if not self.ready or not isinstance(scope, str) or not self.authority.allows(self.peer, topic.permission, scope):
             return []

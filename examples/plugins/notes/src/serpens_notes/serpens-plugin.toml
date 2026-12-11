@@ -1,0 +1,23 @@
+id = "notes"
+plugin_api = 1
+command_api = 1
+platforms = ["windows", "linux"]
+requires_plugins = []
+
+[commands."notes.read"]
+input = { type = "object", properties = { collection = { type = "string" }, id = { type = "string" } }, required = ["collection", "id"], additionalProperties = false }
+output = { type = "object", properties = { title = { type = "string" }, body = { type = "string" } }, required = ["title", "body"], additionalProperties = false }
+
+[permissions."notes:read"]
+commands = ["notes.read"]
+scope = { kind = "exact-set", argument = "collection" }
+
+[events."notes.changed"]
+payload = { type = "object", properties = { collection = { type = "string" } }, required = ["collection"], additionalProperties = false }
+
+[permissions."notes:observe"]
+events = ["notes.changed"]
+scope = { kind = "exact-set", argument = "collection" }
+
+[permission_sets."notes:reader"]
+permissions = ["notes:read", "notes:observe"]

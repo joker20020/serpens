@@ -8,7 +8,8 @@ import sys
 
 from serpens import App
 from serpens.config import ProjectConfig
-from serpens.ipc.authority import Authority, Peer
+from serpens.ipc.authority import Peer
+from serpens.plugins import prepare_plugins
 
 
 def load_app(config: ProjectConfig) -> App:
@@ -38,6 +39,7 @@ def main() -> int:
                 raise ValueError(f"Create the project environment at {environment} with uv sync")
             return subprocess.call([str(python), "-m", "serpens", *sys.argv[1:]])
         app = load_app(config)
+        plan = prepare_plugins(config, app, platform="windows")
         loader_env = os.getenv("SERPENS_WEBVIEW2_LOADER")
         if not loader_env:
             raise ValueError("Set SERPENS_WEBVIEW2_LOADER to the WebView2 SDK loader")
@@ -45,11 +47,6 @@ def main() -> int:
         if args.action == "doctor":
             from serpens.host.win32 import webview2_version
 
-            authority = Authority.load(
-                config.authority,
-                permissions={entry.permission for entry in (*app.commands.values(), *app.topics.values())},
-                windows=set(config.windows),
-            )
             print(json.dumps({
                 "python": sys.executable,
                 "venv": sys.prefix,
@@ -57,16 +54,23 @@ def main() -> int:
                 "mode": config.mode,
                 "host": "windows",
                 "webview2": webview2_version(loader),
-                "windows": {label: authority.describe(Peer(label, "windows", "app")) for label in config.windows},
+                "plugins": [
+                    {"id": plugin.id, "distribution": plugin.distribution, "version": plugin.version,
+                     "requires": plugin.requires} for plugin in plan.entries
+                ],
+                "windows": {
+                    label: plan.authority.describe(Peer(label, "windows", "app")) for label in config.windows
+                },
             }, ensure_ascii=False, indent=2))
         else:
             from serpens.host.windows import WindowsApp
 
-            with WindowsApp(
-                loader, config.root, config.root / ".serpens" / "webview2", config.mode,
-                commands=app.commands, topics=app.topics, visible=True, trace_limit=1024,
-            ) as host:
-                host.serve()
+            with plan.activate(app) as plugins:
+                with WindowsApp(
+                    loader, config.root, config.root / ".serpens" / "webview2", config.mode,
+                    commands=app.commands, topics=app.topics, plugins=plugins, visible=True, trace_limit=1024,
+                ) as host:
+                    host.serve()
         return 0
     except (AttributeError, ImportError, OSError, TypeError, ValueError, TimeoutError) as error:
         print(f"Serpens: {error}", file=sys.stderr)

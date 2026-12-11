@@ -1,3 +1,7 @@
 [app]
 entry = "app:create_app"
 windows = ["main", "settings"]
+
+[plugins.notes]
+distribution = "serpens-notes"
+enabled = true

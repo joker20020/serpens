@@ -27,6 +27,7 @@ class ProjectConfig:
     authority: Path
     isolation_dir: Path
     entry: str | None
+    plugins: tuple[tuple[str, str], ...] = ()
 
     def environment(self) -> Path:
         for directory in (self.root, *self.root.parents):
@@ -55,9 +56,21 @@ class ProjectConfig:
         entry = app.get("entry")
         if entry is not None and (not isinstance(entry, str) or _entry.fullmatch(entry) is None):
             raise ValueError("app.entry must be module:factory")
+        configured = []
+        for plugin_id, spec in data.get("plugins", {}).items():
+            if not _name.fullmatch(plugin_id) or not isinstance(spec, dict):
+                raise ValueError(f"Invalid plugin configuration {plugin_id}")
+            enabled = spec.get("enabled", False)
+            if type(enabled) is not bool:
+                raise ValueError(f"plugins.{plugin_id}.enabled must be boolean")
+            if enabled:
+                name = spec.get("distribution")
+                if not isinstance(name, str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]*", name):
+                    raise ValueError(f"plugins.{plugin_id}.distribution must be a Python distribution name")
+                configured.append((plugin_id, name))
         return cls(
             root, mode, tuple(windows),
             _relative(root, security.get("capabilities", "capabilities.toml"), "security.capabilities"),
             _relative(root, ipc.get("isolation_dir", "frame"), "security.ipc.isolation_dir"),
-            entry,
+            entry, tuple(configured),
         )

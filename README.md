@@ -7,9 +7,13 @@ Serpens 使用系统 WebView 渲染界面，由 Python 核心管理原生窗口�
 完成下面的 uv 和 WebView2 准备后，可直接运行笔记示例。`dev` 打开示例的两个原生窗口。`doctor` 显示当前解释器、IPC 模式、WebView2 版本和各窗口的有效授权。示例的 `app.py` 和 `serpens.toml` 展示了应用入口、命令及事件的注册方式。
 
 ```powershell
+uv build --wheel --out-dir .artifacts/wheels examples/plugins/notes
+uv pip install --no-deps .artifacts/wheels/serpens_notes-0.1.0-py3-none-any.whl
 uv run --locked python -m serpens doctor --project examples/notes
 uv run --locked python -m serpens dev --project examples/notes
 ```
+
+笔记命令由独立 wheel 提供。`serpens.toml` 明确启用发行包，`capabilities.toml` 决定每个窗口能调用什么。插件描述位于 wheel 中，`doctor` 在导入插件前验证描述、依赖和权限声明。原生回归会构建 wheel 并将它装到测试目录。
 
 异步函数在后台 asyncio 循环执行，同步函数使用有界线程池。前端可向 `invoke` 传入 `{ signal: controller.signal }`。异步处理函数应通过 `finally` 清理资源，同步处理函数可以接收 `CommandContext` 并调用 `check_cancelled()` 协作退出。导航或窗口关闭会撤销其文档会话及资源句柄。
 

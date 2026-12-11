@@ -47,9 +47,13 @@ class Authority:
     @classmethod
     def parse(
         cls, text: bytes, *, permissions: set[str] | None = None, windows: set[str] | None = None,
+        permission_sets: dict[str, list[str]] | None = None,
     ) -> "Authority":
         document = tomllib.loads(text.decode("utf-8"))
-        groups = document.get("permission_sets", {})
+        local = document.get("permission_sets", {})
+        if local.keys() & (permission_sets or {}).keys():
+            raise ValueError("Application permission groups collide with plugin groups")
+        groups = {**(permission_sets or {}), **local}
         expanded: dict[str, frozenset[str]] = {}
 
         def expand(name: str, visiting: frozenset[str] = frozenset()) -> frozenset[str]:

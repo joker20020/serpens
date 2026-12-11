@@ -1,0 +1,1 @@
+"""Example Serpens notes plugin."""

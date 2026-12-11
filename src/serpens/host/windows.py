@@ -37,7 +37,7 @@ GWLP_USERDATA = -21
 
 class WindowsApp:
     def __init__(self, loader: Path, assets: Path, profile: Path, mode: str | None = None,
-                 *, commands, topics, visible=False, trace_limit=None):
+                 *, commands, topics, plugins=None, visible=False, trace_limit=None):
         self.config = ProjectConfig.load(assets, mode=mode)
         self.mode = self.config.mode
         self.loader = loader.resolve(strict=True)
@@ -45,7 +45,8 @@ class WindowsApp:
         self.profile = profile.resolve()
         self.commands = dict(commands)
         self.topics = dict(topics)
-        self.authority = Authority.load(
+        self.plugins = plugins
+        self.authority = plugins.authority if plugins is not None else Authority.load(
             self.config.authority,
             permissions={entry.permission for entry in (*self.commands.values(), *self.topics.values())},
             windows=set(self.config.windows),
@@ -78,6 +79,7 @@ class WindowsApp:
             self.wait(lambda: self.environment is not None, "WebView2 environment")
             for label in self.config.windows:
                 self.windows[label] = Window(self, label)
+                self.notify_plugins("window_created", label)
             for window in self.windows.values():
                 window.start()
             self.wait(lambda: all(window.ready for window in self.windows.values()), "document handshake")
@@ -161,6 +163,9 @@ class WindowsApp:
 
     def serve(self):
         self.wait(lambda: not self.windows, "last window to close", timeout=None)
+
+    def notify_plugins(self, hook, *args):
+        return self.plugins is None or self.plugins.notify(hook, *args)
 
     def deliver_completions(self):
         sessions = {window.session.id: window for window in self.windows.values() if window.session}
@@ -346,7 +351,7 @@ class Window:
         self.events.append((interface, slot + 1, token))
 
     def navigating(self, _, args):
-        if string(args, 3) != APP_URL:
+        if string(args, 3) != APP_URL or not self.app.notify_plugins("on_navigation", self.label, APP_URL):
             call(args, 8, (w.BOOL,), True)
             return
         self.revoke_session()
@@ -462,9 +467,12 @@ class Window:
     def receive(self, _, args):
         if self.session is None or string(args, 3) != APP_URL:
             return
+        was_ready = self.session.ready
         response = self.session.receive(string(args, 4))
         if response is not None:
             self.send(response)
+        if not was_ready and self.session.ready:
+            self.app.notify_plugins("document_ready", self.label)
 
     def reload(self):
         previous = self.session
@@ -550,3 +558,4 @@ class Window:
             self.view4 = self.view = self.controller = None
             if self.alive:
                 destroy_window(self.hwnd)
+            self.app.notify_plugins("window_closed", self.label)
