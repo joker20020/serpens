@@ -22,17 +22,19 @@ def app(native, tmp_path):
         report["trace"] = app.trace
 
 
-def make_app(loader, example, profile, mode=None):
+def make_app(loader, example, profile, mode=None, *, read=None, with_context=False):
     from serpens.host.windows import WindowsApp
     from serpens.ipc.protocol import Command, Topic
     data = json.loads((example / "notes.json").read_text(encoding="utf-8"))
 
-    def read(*, collection, id):
+    def read_note(*, collection, id):
         return data.get(collection, {}).get(id)
 
     return WindowsApp(
         loader, example, profile, mode,
-        commands={"notes.read": Command("notes:read", "collection", {"collection", "id"}, read)},
+        commands={"notes.read": Command(
+            "notes:read", "collection", {"collection", "id"}, read or read_note, with_context
+        )},
         topics={"notes.changed": Topic("notes:observe", "collection")},
     )
 

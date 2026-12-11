@@ -4,8 +4,8 @@ const bridge = new Bridge();
 const pendingEvents = [];
 let stop;
 
-async function read(collection, id = "42") {
-  return bridge.invoke("notes.read", { collection, id }).catch((error) => error.message);
+async function read(collection, id = "42", options) {
+  return bridge.invoke("notes.read", { collection, id }, options).catch((error) => error.message);
 }
 
 window.test = {

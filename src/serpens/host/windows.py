@@ -14,6 +14,7 @@ import uuid
 
 from serpens.ipc.authority import Authority, Peer
 from serpens.ipc.protocol import Session
+from serpens.runtime import Runtime
 
 from .win32 import (
     Callback, HRESULT, P, PTR, TOKEN, W, add_ref, api, call, check, client_rect,
@@ -55,10 +56,12 @@ class WindowsApp:
         self.error = None
         self.environment = None
         self.engine_version = None
+        self.runtime = None
 
     def __enter__(self):
         check(co_initialize(None, 2))  # COINIT_APARTMENTTHREADED
         try:
+            self.runtime = Runtime()
             self.dll = c.WinDLL(str(self.loader))
             create_environment = api(
                 self.dll, "CreateCoreWebView2EnvironmentWithOptions", HRESULT, W, W, P, P
@@ -73,8 +76,8 @@ class WindowsApp:
                 self.windows[label].start()
             self.wait(lambda: all(window.ready for window in self.windows.values()), "document handshake")
             return self
-        except BaseException:
-            self.__exit__(None, None, None)
+        except BaseException as error:
+            self.__exit__(type(error), error, error.__traceback__)
             raise
 
     def __exit__(self, exc_type, *_):
@@ -92,6 +95,8 @@ class WindowsApp:
             release(environment)
             co_uninitialize()
             self.callbacks.clear()
+            if self.runtime is not None:
+                self.runtime.close()
         if errors and exc_type is None:
             raise ExceptionGroup("Failed to close WebView2 windows", errors)
 
@@ -129,6 +134,7 @@ class WindowsApp:
                 window, frame = self.retired_frames.popleft()
                 window.release_frame(frame)
             self.callbacks[:] = [callback for callback in self.callbacks if callback.references]
+            self.deliver_completions()
             if self.error is not None:
                 raise self.error
             if condition():
@@ -136,6 +142,15 @@ class WindowsApp:
             if time.monotonic() >= deadline:
                 raise TimeoutError(f"Timed out waiting for {what} ({self.mode})")
             time.sleep(0.005)
+
+    def deliver_completions(self):
+        sessions = {window.session.id: window for window in self.windows.values() if window.session}
+        for completion in self.runtime.drain():
+            window = sessions.get(completion.key[0])
+            if window is not None:
+                response = window.session.complete(completion)
+                if response is not None:
+                    window.send(response)
 
     def emit(self, topic, payload):
         count = 0
@@ -276,7 +291,7 @@ class Window:
         if string(args, 3) != APP_URL:
             call(args, 8, (w.BOOL,), True)
             return
-        self.session = None
+        self.revoke_session()
         self.frame = self.frame_navigation = self.bound_frame_session = self.frame_name = None
         self.navigation = output(args, 9, c.c_uint64)
 
@@ -287,7 +302,7 @@ class Window:
             return
         self.session = Session(
             self.app.mode, self.identity, Peer(self.label, "windows", "app"),
-            self.app.authority, self.app.trace, self.app.commands, self.app.topics,
+            self.app.authority, self.app.trace, self.app.commands, self.app.topics, self.app.runtime,
         )
         if self.session.channel:
             self.frame_name = f"serpens-{uuid.uuid4().hex}"
@@ -364,13 +379,18 @@ class Window:
     def frame_destroyed(self, frame):
         if frame == self.frame:
             if self.session is self.bound_frame_session:
-                self.session = None
+                self.revoke_session()
             self.frame = self.frame_navigation = self.bound_frame_session = None
         self.app.retired_frames.append((self, frame))
 
     def renderer_failed(self, *_):
-        self.session = None
+        self.revoke_session()
         self.frame = self.frame_navigation = self.bound_frame_session = self.frame_name = None
+
+    def revoke_session(self):
+        if self.session is not None:
+            self.session.close()
+            self.session = None
 
     @staticmethod
     def block_new_window(_, args):
@@ -452,7 +472,8 @@ class Window:
                 pass
 
     def close(self):
-        self.session = self.bound_frame_session = None
+        self.revoke_session()
+        self.bound_frame_session = None
         try:
             for frame in tuple(self.frames):
                 self.release_frame(frame)

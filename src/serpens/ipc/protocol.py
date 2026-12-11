@@ -5,6 +5,7 @@ import secrets
 
 from .authority import Authority, Peer
 from .isolation import IsolationChannel
+from serpens.runtime import CommandContext, Completion, Runtime
 
 
 @dataclass(frozen=True)
@@ -13,6 +14,7 @@ class Command:
     scope_argument: str
     fields: set[str]
     handler: Callable[..., dict]
+    with_context: bool = False
 
 
 @dataclass(frozen=True)
@@ -26,7 +28,7 @@ class Session:
 
     def __init__(
         self, mode: str, window: str, peer: Peer, authority: Authority, trace: list,
-        commands: Mapping[str, Command], topics: Mapping[str, Topic],
+        commands: Mapping[str, Command], topics: Mapping[str, Topic], runtime: Runtime,
     ):
         self.id = secrets.token_hex(16)
         self.peer = peer
@@ -35,14 +37,17 @@ class Session:
         self.trace = trace
         self.commands = commands
         self.topics = topics
+        self.runtime = runtime
         self.ready = False
+        self.closed = False
+        self.pending: dict[str, str] = {}
         self.subscriptions: dict[str, tuple[str, str]] = {}
 
     def record(self, stage: str, operation: str, request: str | None = None) -> None:
         self.trace.append({"stage": stage, "window": self.peer.window, "operation": operation, "id": request})
 
     def receive(self, raw: str) -> dict | None:
-        if len(raw.encode()) > 65536:
+        if self.closed or len(raw.encode()) > 65536:
             return None
         try:
             message = json.loads(raw)
@@ -64,6 +69,10 @@ class Session:
         request = message.get("id")
         if not self.ready or not isinstance(request, str) or not 0 < len(request) <= 80:
             return None
+        if kind == "cancel":
+            return self.cancel(request)
+        if request in self.pending:
+            return None
         command_name = message.get("command")
         if kind == "invoke" and isinstance(command_name, str) and command_name in self.commands:
             command = self.commands[command_name]
@@ -74,11 +83,16 @@ class Session:
                 return self.error(request, "INVALID_ARGUMENT")
             if not self.authorize(request, command.permission, args[command.scope_argument]):
                 return self.error(request, "PERMISSION_DENIED")
-            self.record("handler", command_name, request)
-            value = command.handler(**args)
-            if value is None:
-                return self.error(request, "NOT_FOUND")
-            return self.message("result", id=request, value=value)
+            context = CommandContext()
+            if command.with_context:
+                args["context"] = context
+            if len(self.pending) >= 8 or not self.runtime.submit(
+                (self.id, request), command.handler, args, context,
+                on_start=lambda: self.record("handler", command_name, request),
+            ):
+                return self.error(request, "BUSY")
+            self.pending[request] = command_name
+            return None
         topic_name = message.get("topic")
         if kind == "subscribe" and isinstance(topic_name, str) and topic_name in self.topics:
             topic = self.topics[topic_name]
@@ -102,6 +116,40 @@ class Session:
             del self.subscriptions[subscription]
             return self.message("result", id=request, value=None)
         return self.error(request, "INVALID_ARGUMENT")
+
+    def cancel(self, request: str) -> dict | None:
+        command = self.pending.pop(request, None)
+        if command is None:
+            return None
+        self.runtime.cancel((self.id, request))
+        self.record("cancelled", command, request)
+        return self.error(request, "CANCELLED")
+
+    def complete(self, result: Completion) -> dict | None:
+        session, request = result.key
+        if session != self.id or self.pending.pop(request, None) is None:
+            return None
+        if result.error:
+            return self.error(request, result.error)
+        if result.value is None:
+            return self.error(request, "NOT_FOUND")
+        response = self.message("result", id=request, value=result.value)
+        try:
+            size = len(json.dumps(response, allow_nan=False))
+        except (TypeError, ValueError, RecursionError):
+            return self.error(request, "INTERNAL")
+        if size > 65536:
+            return self.error(request, "RESPONSE_TOO_LARGE")
+        return response
+
+    def close(self) -> None:
+        self.closed = True
+        self.ready = False
+        self.channel = None
+        for request in self.pending:
+            self.runtime.cancel((self.id, request))
+        self.pending.clear()
+        self.subscriptions.clear()
 
     def authorize(self, request: str, permission: str, collection: str) -> bool:
         allowed = self.authority.allows(self.peer, permission, collection)

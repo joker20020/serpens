@@ -53,16 +53,25 @@ export class Bridge {
     else this.#native.postMessage(request);
   }
 
-  async #request(message, onResult) {
+  async #request(message, onResult, options = {}) {
+    const { signal, timeoutMs = 5000 } = options;
+    if (signal?.aborted) throw new Error("CANCELLED");
     await this.#ready;
+    if (signal?.aborted) throw new Error("CANCELLED");
     const id = String(++this.#next);
     return new Promise((resolve, reject) => {
+      const abort = () => this.#send({ type: "cancel", id });
       const settle = (callback, value) => {
         clearTimeout(timeout);
+        signal?.removeEventListener("abort", abort);
         this.#pending.delete(id);
         callback(value);
       };
-      const timeout = setTimeout(() => settle(reject, new Error("IPC_TIMEOUT")), 5000);
+      const timeout = setTimeout(() => {
+        if (message.type === "invoke") abort();
+        settle(reject, new Error("IPC_TIMEOUT"));
+      }, timeoutMs);
+      signal?.addEventListener("abort", abort, { once: true });
       this.#pending.set(id, {
         resolve: (value) => {
           onResult?.(value);
@@ -74,8 +83,8 @@ export class Bridge {
     });
   }
 
-  invoke(command, args) {
-    return this.#request({ type: "invoke", command, args });
+  invoke(command, args, options) {
+    return this.#request({ type: "invoke", command, args }, undefined, options);
   }
 
   async listen(topic, filter, callback) {
