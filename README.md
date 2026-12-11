@@ -1,6 +1,6 @@
 # Serpens
 
-Serpens 使用系统 WebView 渲染界面，由 Python 核心管理原生窗口、通信和权限。当前里程碑实现 Windows 11 x64 上的 WebView2 双窗口验收。Ubuntu 24.04 的 Wayland 和 X11、插件加载、工作进程及发行物属于后续阶段。
+Serpens 使用系统 WebView 渲染界面，由 Python 核心管理原生窗口、通信和权限。Windows 11 x64 使用 WebView2。Ubuntu 24.04 x86_64 使用 GTK 4 和 WebKitGTK 6.0，Wayland 与 X11 由原生验收任务分别验证。
 
 ## 开发与诊断
 
@@ -43,3 +43,26 @@ mode = "isolation"
 ```
 
 两种模式共用同一份能力清单。主窗口只能读取 `personal` 集合，设置窗口没有读权限。Isolation 的独立策略可进一步拒绝请求。失去隔离帧或缺少策略文件时，宿主关闭或拒绝开启业务桥。
+
+## 构建发行包
+
+在目标平台用 uv 准备并调试项目，构建器从该环境收集基础 CPython、标准库和已安装的第三方包。Windows 需要 WebView2 Loader 和 NSIS。Ubuntu 使用系统 Python 3.12 创建 uv 环境，并从发行版安装 `python3-gi`、`gir1.2-gtk-4.0`、`gir1.2-webkit-6.0` 和 `dpkg-deb`。
+
+```powershell
+$env:SERPENS_MAKENSIS = 'C:\path\to\makensis.exe'
+uv run --locked python -m serpens build --project examples/notes --mode brownfield --format installer
+uv run --locked python -m serpens build --project examples/notes --mode isolation --format installer
+```
+
+```bash
+uv venv --python /usr/bin/python3 --system-site-packages
+uv sync --locked --python /usr/bin/python3
+uv build --wheel --out-dir .artifacts/wheels examples/plugins/notes
+uv pip install --no-deps .artifacts/wheels/serpens_notes-0.1.0-py3-none-any.whl
+uv run --locked python -m serpens build --project examples/notes --mode brownfield --format deb
+uv run --locked python -m serpens build --project examples/notes --mode isolation --format deb
+```
+
+每份发行物带有 SHA256 文件清单并使用包内 Python。开发目录、用户缓存和应用数据不进入发行物。Windows 安装后可通过开始菜单启动。Ubuntu 安装后提供桌面入口和 `/usr/bin/serpens-notes`。
+
+验证笔记示例的发行包时，在构建环境安装 NumPy，并启用 `process_commands = ["notes.read"]`。Windows 的 `scripts/verify-windows-install.ps1` 可验收指定安装器，并可附带一个更高版本验证升级。Ubuntu 的 GitHub Actions 在独立的 Wayland 和 X11 会话中安装同一份 deb，用隔离网络命名空间运行随包的验收入口。

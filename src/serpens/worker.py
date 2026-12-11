@@ -102,6 +102,21 @@ def _terminate(process):
                 raise
 
 
+def _reap(process):
+    _terminate(process)
+    process.wait(timeout=5)
+    if os.name == "nt":
+        import ctypes
+        from ctypes import wintypes
+
+        wait = ctypes.WinDLL("kernel32", use_last_error=True).WaitForSingleObject
+        wait.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+        wait.restype = wintypes.DWORD
+        # A cached exit code can precede the process handle becoming signaled.
+        if wait(int(process._handle), 5000) != 0:
+            raise OSError("The worker process handle did not signal exit")
+
+
 def _launch_worker():
     executable = Path(sys.executable)
     environment = os.environ.copy()
@@ -114,8 +129,13 @@ def _launch_worker():
             environment["__PYVENV_LAUNCHER__"] = sys.executable
         if executable.name.lower() == "pythonw.exe":
             executable = executable.with_name("python.exe")
+    site_path = str(Path(__file__).resolve().parents[1])
+    bootstrap = (
+        "import site,sys; site.addsitedir(sys.argv[1]); "
+        "from serpens.worker import _main; _main()"
+    )
     return subprocess.Popen(
-        [str(executable), "-I", "-c", "from serpens.worker import _main; _main()"],
+        [str(executable), "-I", "-c", bootstrap, site_path],
         env=environment, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL if sys.stderr is None else None, close_fds=True, bufsize=0,
         creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
@@ -190,8 +210,7 @@ class WorkerPool:
             raise WorkerExited("Worker disconnected") from error
         finally:
             try:
-                _terminate(process)
-                process.wait()
+                _reap(process)
             finally:
                 try:
                     for stream in (process.stdin, process.stdout):

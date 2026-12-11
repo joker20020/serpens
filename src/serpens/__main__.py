@@ -1,4 +1,5 @@
 from argparse import ArgumentParser
+import hashlib
 import importlib
 import json
 import os
@@ -7,75 +8,177 @@ import subprocess
 import sys
 
 from serpens import App
-from serpens.config import ProjectConfig
 from serpens.ipc.authority import Peer
+from serpens.config import ProjectConfig
 from serpens.plugins import prepare_plugins
+
+
+def _target():
+    if sys.platform == "win32":
+        return "windows"
+    if sys.platform == "linux":
+        return "linux"
+    raise ValueError("Serpens supports Windows and Ubuntu desktop")
+
+
+def _import_callable(entry):
+    module, _, name = entry.partition(":")
+    return getattr(importlib.import_module(module), name)
 
 
 def load_app(config: ProjectConfig) -> App:
     if config.entry is None:
         raise ValueError("Set app.entry in serpens.toml")
-    module, _, factory = config.entry.partition(":")
     sys.path.insert(0, str(config.root))
-    app = getattr(importlib.import_module(module), factory)()
+    app = _import_callable(config.entry)()
     if not isinstance(app, App):
         raise TypeError("app.entry must create a Serpens App")
     return app
 
 
-def main() -> int:
-    parser = ArgumentParser(prog="python -m serpens")
-    parser.add_argument("action", choices=("dev", "doctor"))
-    parser.add_argument("--project", type=Path, default=Path.cwd())
+def _loader():
+    if sys.platform != "win32":
+        return None
+    loader = os.getenv("SERPENS_WEBVIEW2_LOADER")
+    if not loader:
+        raise ValueError("Set SERPENS_WEBVIEW2_LOADER to the WebView2 SDK loader")
+    return Path(loader).resolve(strict=True)
+
+
+def _diagnose(config, plan, loader):
+    target = _target()
+    if target == "windows":
+        from serpens.host.win32 import webview2_version
+        version, display = webview2_version(loader), "windows"
+    else:
+        from serpens.host.linux import engine_info
+        version, display = engine_info()
+    return {
+        "python": sys.executable, "prefix": sys.prefix, "ipc_version": 1,
+        "mode": config.mode, "host": target, "desktop": display, "engine": version,
+        "plugins": [
+            {"id": plugin.id, "distribution": plugin.distribution, "version": plugin.version,
+             "requires": plugin.requires,
+             "process_commands": [name for name, op in plugin.commands.items() if op.worker]}
+            for plugin in plan.entries
+        ],
+        "windows": {label: plan.authority.describe(Peer(label, target, "app")) for label in config.windows},
+    }
+
+
+def _host(config, app, profile, loader, plugins, *, visible=False):
+    options = dict(commands=app.commands, topics=app.topics, plugins=plugins,
+                   visible=visible, trace_limit=1024)
+    if _target() == "windows":
+        from serpens.host.windows import WindowsApp
+        return WindowsApp(loader, config.root, profile, config.mode, **options)
+    from serpens.host.linux import LinuxApp
+    return LinuxApp(config.root, profile, config.mode, **options)
+
+
+def _launch(config, plan, app, profile, loader, *, verify=False):
+    with plan.activate(app) as plugins:
+        with _host(config, app, profile, loader, plugins, visible=not verify) as host:
+            if verify:
+                if not config.verify:
+                    raise ValueError("The project has no app.verify release check")
+                details = _import_callable(config.verify)(host)
+                return {"checks": details, "engine": host.engine_version,
+                        "desktop": getattr(host, "actual_desktop", "windows")}
+            host.serve()
+
+
+def _data_home():
+    if sys.platform == "win32":
+        return Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
+    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
+
+
+def _display_error(error, *, installed=False):
+    message = f"Serpens: {error}"
+    if installed and sys.platform == "win32" and sys.stderr is None:
+        import ctypes
+        ctypes.windll.user32.MessageBoxW(None, message, "Serpens", 0x10)
+    else:
+        print(message, file=sys.stderr)
+
+
+def installed_main(bundle):
+    parser = ArgumentParser()
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument("--doctor", action="store_true")
+    action.add_argument("--verify", action="store_true")
+    parser.add_argument("--profile", type=Path)
+    parser.add_argument("--report", type=Path)
     args = parser.parse_args()
     try:
-        if sys.platform != "win32":
-            raise ValueError("This build supports the Windows host")
-        config = ProjectConfig.load(args.project)
+        manifest = json.loads((bundle / "manifest.json").read_text(encoding="utf-8"))
+        config = ProjectConfig.load(bundle / "app", mode=manifest["mode"])
+        app = load_app(config)
+        plan = prepare_plugins(config, app, platform=_target())
+        loader = bundle / "tools" / "WebView2Loader.dll" if sys.platform == "win32" else None
+        profile = (args.profile or (_data_home() / config.package_id / "desktop")).resolve()
+        if args.doctor or args.verify:
+            report = _diagnose(config, plan, loader)
+            if args.verify:
+                report.update(_launch(config, plan, app, profile, loader, verify=True))
+            report["manifest_sha256"] = hashlib.sha256((bundle / "manifest.json").read_bytes()).hexdigest()
+            report["status"] = "passed"
+            serialized = json.dumps(report, ensure_ascii=True, indent=2) + "\n"
+            if args.report:
+                args.report.write_text(serialized, encoding="utf-8")
+            if sys.stdout is not None:
+                print(serialized, end="")
+        else:
+            _launch(config, plan, app, profile, loader)
+        return 0
+    except Exception as error:
+        _display_error(error, installed=True)
+        return 1
+
+
+def main() -> int:
+    parser = ArgumentParser(prog="python -m serpens")
+    parser.add_argument("action", choices=("dev", "doctor", "build"))
+    parser.add_argument("--project", type=Path, default=Path.cwd())
+    parser.add_argument("--mode", choices=("brownfield", "isolation"))
+    parser.add_argument("--format", choices=("bundle", "installer", "deb"))
+    parser.add_argument("--output", type=Path, default=Path(".artifacts/dist"))
+    args = parser.parse_args()
+    try:
+        target = _target()
+        config = ProjectConfig.load(args.project, mode=args.mode)
         environment = config.environment().resolve()
         if Path(sys.prefix).resolve() != environment:
-            python = environment / "Scripts" / "python.exe"
+            python = environment / ("Scripts/python.exe" if target == "windows" else "bin/python")
             if not python.is_file():
                 raise ValueError(f"Create the project environment at {environment} with uv sync")
             return subprocess.call([str(python), "-m", "serpens", *sys.argv[1:]])
         app = load_app(config)
-        plan = prepare_plugins(config, app, platform="windows")
-        loader_env = os.getenv("SERPENS_WEBVIEW2_LOADER")
-        if not loader_env:
-            raise ValueError("Set SERPENS_WEBVIEW2_LOADER to the WebView2 SDK loader")
-        loader = Path(loader_env).resolve(strict=True)
+        plan = prepare_plugins(config, app, platform=target)
+        loader = _loader()
         if args.action == "doctor":
-            from serpens.host.win32 import webview2_version
+            from serpens.bundle import check_site
+            import sysconfig
 
-            print(json.dumps({
-                "python": sys.executable,
-                "venv": sys.prefix,
-                "ipc_version": 1,
-                "mode": config.mode,
-                "host": "windows",
-                "webview2": webview2_version(loader),
-                "plugins": [
-                    {"id": plugin.id, "distribution": plugin.distribution, "version": plugin.version,
-                     "requires": plugin.requires,
-                     "process_commands": [name for name, op in plugin.commands.items() if op.worker]}
-                    for plugin in plan.entries
-                ],
-                "windows": {
-                    label: plan.authority.describe(Peer(label, "windows", "app")) for label in config.windows
-                },
-            }, ensure_ascii=False, indent=2))
+            report = _diagnose(config, plan, loader)
+            try:
+                check_site(Path(sysconfig.get_path("purelib")))
+            except ValueError as error:
+                report["uncollected"] = [str(error)]
+            else:
+                report["uncollected"] = []
+            print(json.dumps(report, ensure_ascii=False, indent=2))
+        elif args.action == "build":
+            from serpens.bundle import build
+
+            format = args.format or ("installer" if target == "windows" else "deb")
+            print(build(config, plan, args.output, format, loader))
         else:
-            from serpens.host.windows import WindowsApp
-
-            with plan.activate(app) as plugins:
-                with WindowsApp(
-                    loader, config.root, config.root / ".serpens" / "webview2", config.mode,
-                    commands=app.commands, topics=app.topics, plugins=plugins, visible=True, trace_limit=1024,
-                ) as host:
-                    host.serve()
+            _launch(config, plan, app, config.root / ".serpens" / "desktop", loader)
         return 0
     except (AttributeError, ImportError, OSError, TypeError, ValueError, TimeoutError) as error:
-        print(f"Serpens: {error}", file=sys.stderr)
+        _display_error(error)
         return 1
 
 

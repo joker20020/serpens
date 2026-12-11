@@ -104,7 +104,7 @@ os._exit(31)
 """
 
     def popen(command, **options):
-        return real_popen([*command[:-1], script], **options)
+        return real_popen([*command[:3], script, *command[4:]], **options)
 
     monkeypatch.setattr(worker.subprocess, "Popen", popen)
     with WorkerPool() as workers:

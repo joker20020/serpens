@@ -29,6 +29,9 @@ class ProjectConfig:
     entry: str | None
     plugins: tuple[tuple[str, str], ...] = ()
     process_commands: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    package_id: str = "serpens-app"
+    version: str = "0.1.0"
+    verify: str | None = None
 
     def environment(self) -> Path:
         for directory in (self.root, *self.root.parents):
@@ -57,6 +60,15 @@ class ProjectConfig:
         entry = app.get("entry")
         if entry is not None and (not isinstance(entry, str) or _entry.fullmatch(entry) is None):
             raise ValueError("app.entry must be module:factory")
+        package_id = app.get("id", "serpens-app")
+        version = app.get("version", "0.1.0")
+        verify = app.get("verify")
+        if not isinstance(package_id, str) or not re.fullmatch(r"[a-z][a-z0-9-]+", package_id):
+            raise ValueError("app.id must contain lowercase letters, digits or hyphens")
+        if not isinstance(version, str) or not re.fullmatch(r"\d+\.\d+\.\d+", version):
+            raise ValueError("app.version must be numeric major.minor.patch")
+        if verify is not None and (not isinstance(verify, str) or _entry.fullmatch(verify) is None):
+            raise ValueError("app.verify must be module:function")
         configured = []
         process_commands = []
         for plugin_id, spec in data.get("plugins", {}).items():
@@ -80,5 +92,5 @@ class ProjectConfig:
             root, mode, tuple(windows),
             _relative(root, security.get("capabilities", "capabilities.toml"), "security.capabilities"),
             _relative(root, ipc.get("isolation_dir", "frame"), "security.ipc.isolation_dir"),
-            entry, tuple(configured), tuple(process_commands),
+            entry, tuple(configured), tuple(process_commands), package_id, version, verify,
         )

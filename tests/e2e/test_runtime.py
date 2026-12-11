@@ -7,7 +7,6 @@ from test_bridge import EXAMPLE, app, make_app
 
 
 def test_async_commands_finish_out_of_order_while_the_window_stays_responsive(native, tmp_path):
-    mode, loader, report = native
     ui_thread = get_ident()
     started = Event()
     release = Event()
@@ -22,9 +21,9 @@ def test_async_commands_finish_out_of_order_while_the_window_stays_responsive(na
                 await asyncio.sleep(0.01)
         return {"id": id}
 
-    application = make_app(loader, EXAMPLE, tmp_path, mode, read=read)
+    application = make_app(native, EXAMPLE, tmp_path, native.mode, read=read)
     try:
-        with application as app:
+        with native.running(application) as app:
             main = app.windows["main"]
             main.evaluate("""
                 window.finished = [];
@@ -41,13 +40,11 @@ def test_async_commands_finish_out_of_order_while_the_window_stays_responsive(na
             assert results == ["2", "1"]
     finally:
         release.set()
-        report.update(engine=application.engine_version, actual_mode=application.mode, trace=application.trace)
 
 
 def test_abort_reaches_running_async_handler_and_old_document_result_is_dropped(native, tmp_path):
     import asyncio
 
-    mode, loader, report = native
     entered = Event()
     cancelled = Event()
     started_reload = Event()
@@ -70,9 +67,9 @@ def test_abort_reaches_running_async_handler_and_old_document_result_is_dropped(
                 return {"late": True}
         return {"id": id}
 
-    application = make_app(loader, EXAMPLE, tmp_path, mode, read=read)
+    application = make_app(native, EXAMPLE, tmp_path, native.mode, read=read)
     try:
-        with application as app:
+        with native.running(application) as app:
             main = app.windows["main"]
             main.evaluate("""
                 window.controller = new AbortController();
@@ -92,11 +89,9 @@ def test_abort_reaches_running_async_handler_and_old_document_result_is_dropped(
             assert not any(r["stage"] == "queued_for_page" and r["id"] == "2" for r in app.trace)
     finally:
         release_reload.set()
-        report.update(engine=application.engine_version, actual_mode=application.mode, trace=application.trace)
 
 
 def test_synchronous_handler_observes_cancel_without_blocking_webview(native, tmp_path):
-    mode, loader, report = native
     ui_thread = get_ident()
     entered = Event()
     release = Event()
@@ -112,9 +107,9 @@ def test_synchronous_handler_observes_cancel_without_blocking_webview(native, tm
             context.check_cancelled()
         return {"id": id}
 
-    application = make_app(loader, EXAMPLE, tmp_path, mode, read=read, with_context=True)
+    application = make_app(native, EXAMPLE, tmp_path, native.mode, read=read, with_context=True)
     try:
-        with application as app:
+        with native.running(application) as app:
             main = app.windows["main"]
             main.evaluate("""
                 window.controller = new AbortController();
@@ -129,16 +124,42 @@ def test_synchronous_handler_observes_cancel_without_blocking_webview(native, tm
             assert sum(row["stage"] == "queued_for_page" and row["id"] == "1" for row in app.trace) == 1
     finally:
         release.set()
-        report.update(engine=application.engine_version, actual_mode=application.mode, trace=application.trace)
+
+
+def win32_title(window):
+    import ctypes as c
+    from serpens.host.win32 import get_window_text
+
+    title = c.create_unicode_buffer(100)
+    get_window_text(window.hwnd, title, len(title))
+    return title.value
+
+
+def resize_and_close_win32(app, window):
+    import ctypes as c
+    from ctypes import wintypes as w
+    from serpens.host.win32 import api, user
+
+    old_bounds = window.bounds
+    resize = api(
+        user, "SetWindowPos", w.BOOL, w.HWND, w.HWND, c.c_int, c.c_int,
+        c.c_int, c.c_int, w.UINT,
+    )
+    assert resize(window.hwnd, None, 0, 0, 800, 600, 0x0006)
+    app.wait(lambda: window.bounds != old_bounds, "WebView2 resize")
+    post = api(user, "PostMessageW", w.BOOL, w.HWND, w.UINT, w.WPARAM, w.LPARAM)
+    assert post(window.hwnd, 0x0010, 0, 0)  # WM_CLOSE
+
+
+def resize_and_close_gtk(app, window):
+    app.wait(lambda: window.widget.get_width() > 0, "GTK window allocation")
+    old_width = window.evaluate("window.innerWidth")
+    window.widget.set_default_size(800, 600)
+    app.wait(lambda: window.evaluate("window.innerWidth") != old_width, "WebKitGTK resize")
+    window.widget.close()
 
 
 def test_window_proxy_and_document_owned_resources(native, tmp_path):
-    import ctypes as c
-    from ctypes import wintypes as w
-
-    from serpens.host.win32 import api, get_window_text, user
-
-    mode, loader, report = native
     example = shutil.copytree(EXAMPLE, tmp_path / "example")
     capabilities = example / "capabilities.toml"
     capabilities.write_text(
@@ -163,41 +184,36 @@ def test_window_proxy_and_document_owned_resources(native, tmp_path):
         except KeyError:
             return {"missing": True}
 
-    application = make_app(loader, example, tmp_path / "profile", mode, read=read, with_context=True)
-    try:
-        with application as app:
-            main, settings = app.windows["main"], app.windows["settings"]
-            assert main.run("await window.test.subscribe('personal')") is True
-            handle = json.dumps(main.run("await window.test.read('personal', 'open')")["handle"])
-            assert main.run("await window.test.nextEvent()") == {"collection": "personal"}
-            title = c.create_unicode_buffer(100)
-            get_window_text(main.hwnd, title, len(title))
-            assert title.value == "Serpens resource demo"
-            assert main.run(f"await window.test.read('personal', {handle})") == {
-                "items": ["b", "c"], "next": None,
-            }
-            assert settings.run(f"await window.test.read('personal', {handle})") == {"missing": True}
-            old_bounds = main.bounds
-            resize = api(
-                user, "SetWindowPos", w.BOOL, w.HWND, w.HWND, c.c_int, c.c_int,
-                c.c_int, c.c_int, w.UINT,
-            )
-            assert resize(main.hwnd, None, 0, 0, 800, 600, 0x0006)
-            app.wait(lambda: main.bounds != old_bounds, "WebView2 resize")
-            post = api(user, "PostMessageW", w.BOOL, w.HWND, w.UINT, w.WPARAM, w.LPARAM)
-            assert post(main.hwnd, 0x0010, 0, 0)  # WM_CLOSE
-            app.wait(lambda: "main" not in app.windows, "native window close")
-            app.wait(released.is_set, "native document resource cleanup")
-            assert len(release_threads) == 1 and release_threads[0] != ui_thread
-            assert settings.run(f"await window.test.read('personal', {handle})") == {"missing": True}
-    finally:
-        report.update(engine=application.engine_version, actual_mode=application.mode, trace=application.trace)
+    application = make_app(
+        native, example, tmp_path / "profile", native.mode, read=read, with_context=True,
+        visible=native.platform == "linux",
+    )
+    with native.running(application) as app:
+        main, settings = app.windows["main"], app.windows["settings"]
+        assert main.run("await window.test.subscribe('personal')") is True
+        handle = json.dumps(main.run("await window.test.read('personal', 'open')")["handle"])
+        assert main.run("await window.test.nextEvent()") == {"collection": "personal"}
+        title = win32_title(main) if native.platform == "windows" else main.widget.get_title()
+        assert title == "Serpens resource demo"
+        assert main.run(f"await window.test.read('personal', {handle})") == {
+            "items": ["b", "c"], "next": None,
+        }
+        assert settings.run(f"await window.test.read('personal', {handle})") == {"missing": True}
+        if native.platform == "windows":
+            resize_and_close_win32(app, main)
+        else:
+            resize_and_close_gtk(app, main)
+        app.wait(lambda: "main" not in app.windows, "native window close")
+        app.wait(released.is_set, "native document resource cleanup")
+        assert len(release_threads) == 1 and release_threads[0] != ui_thread
+        assert settings.run(f"await window.test.read('personal', {handle})") == {"missing": True}
 
 
 def test_sdk_deadline_and_abort_work_before_handshake(app):
     main = app.windows["main"]
     results = main.run("""await (async () => {
-        const { Bridge } = await import('https://sdk.serpens.invalid/bridge.js');
+        const notes = document.querySelector('script[type=module]').src;
+        const { Bridge } = await import(new URL('bridge.js', notes).href);
         const waiting = new Bridge();
         const args = {collection: 'personal', id: '42'};
         const controller = new AbortController();
@@ -212,11 +228,10 @@ def test_sdk_deadline_and_abort_work_before_handshake(app):
     assert not any(row["stage"] == "handler" for row in app.trace)
 
 
-def test_close_during_controller_creation_leaves_other_window_running(native, tmp_path, monkeypatch):
+def test_close_during_controller_creation_leaves_other_window_running(native_windows, tmp_path, monkeypatch):
     from serpens.host.win32 import destroy_window
     from serpens.host.windows import Window
 
-    mode, loader, report = native
     start = Window.start
 
     def start_and_close_first(window):
@@ -225,10 +240,7 @@ def test_close_during_controller_creation_leaves_other_window_running(native, tm
             assert destroy_window(window.hwnd)
 
     monkeypatch.setattr(Window, "start", start_and_close_first)
-    application = make_app(loader, EXAMPLE, tmp_path, mode)
-    try:
-        with application as host:
-            assert list(host.windows) == ["settings"]
-            assert host.windows["settings"].run("await window.test.read('personal')") == "PERMISSION_DENIED"
-    finally:
-        report.update(engine=application.engine_version, actual_mode=application.mode, trace=application.trace)
+    application = make_app(native_windows, EXAMPLE, tmp_path, native_windows.mode)
+    with native_windows.running(application) as host:
+        assert list(host.windows) == ["settings"]
+        assert host.windows["settings"].run("await window.test.read('personal')") == "PERMISSION_DENIED"

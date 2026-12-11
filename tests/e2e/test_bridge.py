@@ -10,28 +10,19 @@ EXAMPLE = Path(__file__).parents[2] / "examples" / "notes"
 
 @pytest.fixture
 def app(native, tmp_path):
-    mode, loader, report = native
-    app = make_app(loader, EXAMPLE, tmp_path, mode)
-    try:
-        with app:
-            yield app
-    finally:
-        if app.engine_version:
-            report["engine"] = app.engine_version
-        report["actual_mode"] = app.mode
-        report["trace"] = app.trace
+    with native.running(make_app(native, EXAMPLE, tmp_path, native.mode)) as host:
+        yield host
 
 
-def make_app(loader, example, profile, mode=None, *, read=None, with_context=False):
-    from serpens.host.windows import WindowsApp
+def make_app(native, example, profile, mode=None, *, read=None, with_context=False, visible=False):
     from serpens.ipc.protocol import Command, Topic
     data = json.loads((example / "notes.json").read_text(encoding="utf-8"))
 
     def read_note(*, collection, id):
         return data.get(collection, {}).get(id)
 
-    return WindowsApp(
-        loader, example, profile, mode,
+    return native.make_host(
+        example, profile, mode, visible=visible,
         commands={"notes.read": Command(
             "notes:read", "collection", {"collection", "id"}, read or read_note, with_context
         )},
@@ -65,9 +56,10 @@ def test_window_and_scope_boundaries(app):
 def test_external_navigation_and_document_reload(app):
     main = app.windows["main"]
     old_session = main.session.id
+    original_url = main.evaluate("location.href")
     assert main.run("await window.test.subscribe('personal')") is True
     main.evaluate("location.href = 'https://outside.serpens.invalid/'; null")
-    assert main.evaluate("location.origin") == "https://app.serpens.invalid"
+    assert main.evaluate("location.href") == original_url
     main.reload()
     assert main.session.id != old_session
     assert emit_change(app) == 0
@@ -107,16 +99,23 @@ def test_removing_isolation_frame_revokes_the_document_session(app):
     assert main.run("await window.test.read('personal')") == {"title": "Plan", "body": "Friday"}
 
 
-def test_reloads_release_retired_isolation_frame_and_completion_callbacks(app):
+def test_reloads_release_retired_isolation_frame_and_completion_callbacks(native, app):
     if app.mode != "isolation":
         pytest.skip("Isolation-specific boundary")
     main = app.windows["main"]
     initial_tokens = len(main.events)
     for _ in range(3):
+        if native.platform == "linux":
+            app.wait(lambda: main.pending_receive is not None, "idle WebKitGTK receive")
+            retired_receive = main.pending_receive
         main.reload()
         assert main.run("await window.test.read('personal')") == {"title": "Plan", "body": "Friday"}
+        if native.platform == "linux":
+            app.wait(lambda: main.pending_receive is not None, "new document receive")
+            assert main.pending_receive is not retired_receive
     assert len(main.events) == initial_tokens
-    assert len(app.callbacks) <= sum(len(window.events) for window in app.windows.values())
+    if native.platform == "windows":
+        assert len(app.callbacks) <= sum(len(window.events) for window in app.windows.values())
 
 
 def test_isolation_rejects_plaintext_and_reused_authenticated_message(app):
@@ -124,8 +123,9 @@ def test_isolation_rejects_plaintext_and_reused_authenticated_message(app):
         pytest.skip("Isolation-specific boundary")
     main = app.windows["main"]
     main.evaluate("""
-        window.addEventListener("message", ({origin, data}) => {
-            if (origin === "https://isolation.serpens.invalid" && data?.envelope) {
+        window.addEventListener("message", ({source, data}) => {
+            if (source === document.querySelector("#serpens-isolation").contentWindow &&
+                data?.transport === "serpens" && data.envelope) {
                 window.lastEnvelope = data.envelope;
             }
         });
@@ -157,32 +157,28 @@ def test_isolation_rejects_plaintext_and_reused_authenticated_message(app):
 
 
 def test_configured_mode_and_missing_isolation_assets(native, tmp_path):
-    mode, loader, report = native
     example = shutil.copytree(EXAMPLE, tmp_path / "example")
-    if mode == "brownfield":
-        app = make_app(loader, example, tmp_path / "profile")
-        with app:
+    if native.mode == "brownfield":
+        with native.running(make_app(native, example, tmp_path / "profile")) as app:
             assert app.mode == "brownfield"
             assert app.windows["main"].run("await window.test.read('personal')") == {
                 "title": "Plan", "body": "Friday",
             }
     else:
         (example / "serpens.toml").write_text('[security.ipc]\nmode = "isolation"\n', encoding="utf-8")
-        app = make_app(loader, example, tmp_path / "configured")
-        with app:
+        with native.running(make_app(native, example, tmp_path / "configured")) as app:
             assert app.mode == "isolation"
             assert app.windows["main"].run("await window.test.read('personal')") == {
                 "title": "Plan", "body": "Friday",
             }
-        report["configured_mode"] = app.mode
+        native.report["configured_mode"] = app.mode
         (example / "frame" / "frame.js").unlink()
-        app = make_app(loader, example, tmp_path / "profile")
+        app = None
         with pytest.raises(FileNotFoundError, match="Isolation assets"):
+            app = make_app(native, example, tmp_path / "profile")
             with app:
                 pytest.fail("The business bridge opened without its isolation policy.")
-        assert app.mode == "isolation"
-        assert not any(row["stage"] == "handler" for row in app.trace)
-        report["missing_policy"] = "startup_blocked"
-    report["engine"] = app.engine_version
-    report["actual_mode"] = app.mode
-    report["trace"] = app.trace
+        if app is not None:
+            assert app.mode == "isolation"
+            assert not any(row["stage"] == "handler" for row in app.trace)
+        native.report["missing_policy"] = "startup_blocked"

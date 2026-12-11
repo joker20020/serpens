@@ -1,0 +1,190 @@
+name: Ubuntu desktop acceptance
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    name: Native ${{ matrix.desktop }} / ${{ matrix.mode }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        desktop: [wayland, x11]
+        mode: [brownfield, isolation]
+    env:
+      DESKTOP: ${{ matrix.desktop }}
+      IPC_MODE: ${{ matrix.mode }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: latest-known
+      - name: Install Ubuntu GTK and display servers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            python3-gi gir1.2-gtk-4.0 gir1.2-webkit-6.0 dbus-daemon weston xvfb xauth
+      - name: Set up the system Python virtual environment
+        run: |
+          uv venv --python /usr/bin/python3 --system-site-packages
+          uv sync --locked --python /usr/bin/python3
+          .venv/bin/python -c 'import gi; gi.require_version("WebKit", "6.0"); from gi.repository import WebKit'
+      - name: Run the native acceptance suite
+        run: |
+          bash .github/scripts/run-ubuntu-desktop.sh "$DESKTOP" \
+            .venv/bin/python -m pytest tests/e2e -q --desktop="$DESKTOP" --ipc-mode="$IPC_MODE" \
+            --acceptance-report=.artifacts/native.jsonl
+      - name: Reject the other GTK display backend
+        if: matrix.mode == 'brownfield'
+        run: |
+          wrong_desktop=wayland
+          if [[ "$DESKTOP" == wayland ]]; then wrong_desktop=x11; fi
+          if bash .github/scripts/run-ubuntu-desktop.sh "$DESKTOP" \
+            .venv/bin/python -m pytest tests/e2e/test_bridge.py::test_command_event_and_unsubscribe \
+              -q --desktop="$wrong_desktop" --ipc-mode="$IPC_MODE" \
+              --acceptance-report=.artifacts/backend-mismatch.jsonl; then
+            echo "The suite accepted an incorrect GTK display backend." >&2
+            exit 1
+          fi
+          jq -e --arg desktop "$DESKTOP" --arg wrong "$wrong_desktop" \
+            '.actual_desktop == $desktop and .requested_desktop == $wrong and
+             .status == "unverified" and .reason == "desktop_mismatch"' .artifacts/backend-mismatch.jsonl
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ubuntu-native-${{ matrix.desktop }}-${{ matrix.mode }}
+          path: .artifacts/*.jsonl
+          include-hidden-files: true
+
+  build-deb:
+    name: Build both Ubuntu packages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: latest-known
+      - name: Install Ubuntu GTK bindings and packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-gi gir1.2-gtk-4.0 gir1.2-webkit-6.0 dpkg
+      - name: Set up the build environment
+        run: |
+          uv venv --python /usr/bin/python3 --system-site-packages
+          uv sync --locked --python /usr/bin/python3
+          .venv/bin/python -m pytest tests/contracts -q
+          uv build --wheel --out-dir .artifacts/wheels examples/plugins/notes
+          uv pip install --no-deps .artifacts/wheels/serpens_notes-*.whl
+          uv pip install numpy==2.2.6
+      - name: Package Brownfield, Isolation, and their upgrade builds
+        run: |
+          cp -R examples/notes .artifacts/release-project
+          printf '\nprocess_commands = ["notes.read"]\n' >> .artifacts/release-project/serpens.toml
+          cp -R .artifacts/release-project .artifacts/upgrade-project
+          .venv/bin/python - <<'PY'
+          from pathlib import Path
+          import re
+
+          config = Path(".artifacts/upgrade-project/serpens.toml")
+          text, updated = re.subn(
+              r'^version = "(\d+\.\d+\.)(\d+)"$',
+              lambda match: f'version = "{match[1]}{int(match[2]) + 1}"',
+              config.read_text(encoding="utf-8"), count=1, flags=re.MULTILINE,
+          )
+          assert updated == 1
+          config.write_text(text, encoding="utf-8")
+          PY
+          for release in release upgrade; do
+            for mode in brownfield isolation; do
+              .venv/bin/python -m serpens build --project ".artifacts/$release-project" \
+                --mode "$mode" --format deb --output ".artifacts/dist/$release"
+            done
+          done
+          cp .github/scripts/run-ubuntu-desktop.sh .artifacts/dist
+          cd .artifacts/dist
+          sha256sum ./*/*.deb > SHA256SUMS
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ubuntu-debs
+          path: .artifacts/dist/
+          include-hidden-files: true
+          if-no-files-found: error
+          compression-level: 0
+
+  installed:
+    name: Installed ${{ matrix.desktop }} / ${{ matrix.mode }}
+    needs: build-deb
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        desktop: [wayland, x11]
+        mode: [brownfield, isolation]
+    env:
+      DESKTOP: ${{ matrix.desktop }}
+      IPC_MODE: ${{ matrix.mode }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: ubuntu-debs
+          path: ${{ runner.temp }}/serpens-debs
+      - name: Install the package on a fresh runner
+        run: |
+          cd "$RUNNER_TEMP/serpens-debs"
+          sha256sum -c SHA256SUMS
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends dbus-daemon weston xvfb xauth \
+            ./release/serpens-notes-*-"$IPC_MODE"-amd64.deb
+      - name: Verify offline startup and upgrade
+        run: |
+          artifacts="$RUNNER_TEMP/serpens-reports"
+          package_dir="$RUNNER_TEMP/serpens-debs"
+          smoke_home="$RUNNER_TEMP/Serpens données"
+          profile="$smoke_home/web profile"
+          mkdir -p "$artifacts" "$smoke_home"
+          sha256sum "$package_dir"/*/serpens-notes-*-"$IPC_MODE"-amd64.deb > "$artifacts/packages.sha256"
+          cd "$smoke_home"
+          verify_offline() {
+            local report="$artifacts/$1.json"
+            sudo unshare --net -- runuser -u "$(id -un)" -- env -i \
+              PATH=/usr/bin:/bin LANG=C.UTF-8 HOME="$smoke_home" \
+              bash "$package_dir/run-ubuntu-desktop.sh" "$DESKTOP" \
+              timeout 90s /usr/bin/serpens-notes --verify --report "$report" --profile "$profile"
+            local manifest
+            manifest=$(sha256sum /opt/serpens-notes/manifest.json)
+            jq -e --arg desktop "$DESKTOP" --arg mode "$IPC_MODE" --arg manifest "${manifest%% *}" \
+              '.status == "passed" and .host == "linux" and .desktop == $desktop and .mode == $mode and
+               (.engine | length > 0) and .python == "/opt/serpens-notes/runtime/bin/python3" and
+               .prefix == "/opt/serpens-notes/runtime" and .manifest_sha256 == $manifest and
+               .checks.plugin == "notes" and .checks.permissions == "passed" and
+               .checks.worker == "reaped" and (.checks.numpy | length > 0)' "$report"
+          }
+
+          verify_offline installed
+          printf '%s\n' "$GITHUB_SHA" > "$profile/user-data.txt"
+          original_version=$(dpkg-query -W -f='${Version}' serpens-notes)
+          sudo apt-get install -y --no-install-recommends "$package_dir"/upgrade/serpens-notes-*-"$IPC_MODE"-amd64.deb
+          upgraded_version=$(dpkg-query -W -f='${Version}' serpens-notes)
+          dpkg --compare-versions "$upgraded_version" gt "$original_version"
+          verify_offline upgraded
+          test "$(cat "$profile/user-data.txt")" = "$GITHUB_SHA"
+          printf '%s -> %s: user data preserved\n' "$original_version" "$upgraded_version" > "$artifacts/upgrade.txt"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ubuntu-installed-${{ matrix.desktop }}-${{ matrix.mode }}
+          path: ${{ runner.temp }}/serpens-reports/

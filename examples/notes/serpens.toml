@@ -1,5 +1,8 @@
 [app]
+id = "serpens-notes"
+version = "0.1.0"
 entry = "app:create_app"
+verify = "app:verify_release"
 windows = ["main", "settings"]
 
 [plugins.notes]

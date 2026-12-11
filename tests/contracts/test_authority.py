@@ -16,7 +16,7 @@ CAPABILITIES = Path(__file__).parents[2] / "examples/notes/capabilities.toml"
         ("main", "windows", "app", "notes:read", "unknown", False),
         ("settings", "windows", "app", "notes:read", "personal", False),
         ("main", "windows", "external", "notes:read", "personal", False),
-        ("main", "linux", "app", "notes:read", "personal", False),
+        ("main", "linux", "app", "notes:read", "personal", True),
         ("main", "windows", "app", "notes:observe", "personal", True),
         ("main", "windows", "app", "notes:observe", "private", False),
         ("main", "windows", "app", "unknown", "personal", False),
