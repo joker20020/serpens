@@ -1,0 +1,13 @@
+[[capabilities]]
+windows = ["main"]
+platforms = ["windows"]
+origin = "app"
+
+[[capabilities.grants]]
+permission = "notes:read"
+allow = ["personal"]
+deny = ["private"]
+
+[[capabilities.grants]]
+permission = "notes:observe"
+allow = ["personal"]
