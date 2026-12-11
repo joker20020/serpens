@@ -16,49 +16,98 @@ def _literal(path):
 def _script(bundle, target, package_id, version, payload):
     files = _literal(bundle / "*")
     output = _literal(target)
+    registration = rf"Software\Microsoft\Windows\CurrentVersion\Uninstall\{package_id}"
     return rf'''Unicode true
+!include "FileFunc.nsh"
 Name "{package_id} {version}"
 OutFile "{output}"
 InstallDir "$LOCALAPPDATA\Programs\{package_id}"
+InstallDirRegKey HKCU "{registration}" "InstallLocation"
 RequestExecutionLevel user
 Page directory
 Page instfiles
 UninstPage uninstConfirm
 UninstPage instfiles
 SetCompressor /SOLID lzma
-
-Function .onInit
-  SetRegView 32
-  ReadRegStr $0 HKLM "Software\Microsoft\EdgeUpdate\Clients\{{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}}" "pv"
-  StrCmp $0 "" user_install
-  StrCmp $0 "0.0.0.0" user_install check_done
-user_install:
-  ReadRegStr $0 HKCU "Software\Microsoft\EdgeUpdate\Clients\{{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}}" "pv"
-  StrCmp $0 "" missing
-  StrCmp $0 "0.0.0.0" missing check_done
-missing:
-  MessageBox MB_OK|MB_ICONSTOP "Install Microsoft Edge WebView2 Evergreen Runtime before continuing." /SD IDOK
-  SetErrorLevel 2
-  Abort
-check_done:
-FunctionEnd
+Var PreviousPayload
 
 Section
+  ReadRegStr $0 HKCU "{registration}" "InstallLocation"
+  StrCmp $0 "" install_here
+  StrCmp $0 "$INSTDIR" install_here
+  MessageBox MB_OK|MB_ICONSTOP "Uninstall the existing application before changing its installation directory." /SD IDOK
+  SetErrorLevel 3
+  Abort
+install_here:
+  ReadRegStr $PreviousPayload HKCU "{registration}" "BundleDirectory"
+  StrCmp $PreviousPayload "$INSTDIR\{payload}" verify_active
+  ClearErrors
   SetOutPath "$INSTDIR\{payload}"
   File /r "{files}"
+  IfErrors extraction_failed
+  ClearErrors
+  ExecWait '"$INSTDIR\{payload}\runtime\python.exe" -I -B "$INSTDIR\{payload}\launch.py" --check-runtime' $0
+  IfErrors no_runtime
+  StrCmp $0 "0" runtime_ready
+no_runtime:
+  MessageBox MB_OK|MB_ICONSTOP "Serpens could not start with the installed WebView2 Runtime." /SD IDOK
+  StrCpy $0 2
+  Goto discard_payload
+extraction_failed:
+  MessageBox MB_OK|MB_ICONSTOP "Serpens could not extract all application files." /SD IDOK
+  StrCpy $0 4
+discard_payload:
+  SetOutPath "$INSTDIR"
+  RMDir /r "$INSTDIR\{payload}"
+  SetErrorLevel $0
+  Abort
+verify_active:
+  ClearErrors
+  ExecWait '"$INSTDIR\{payload}\runtime\python.exe" -I -B "$INSTDIR\{payload}\launch.py" --check-runtime' $0
+  IfErrors active_unavailable
+  StrCmp $0 "0" done
+active_unavailable:
+  MessageBox MB_OK|MB_ICONSTOP "The active installation could not start with WebView2." /SD IDOK
+  SetErrorLevel 2
+  Abort
+runtime_ready:
+  SetOutPath "$INSTDIR"
+  ClearErrors
   WriteUninstaller "$INSTDIR\Uninstall.exe"
+  IfErrors publication_failed
+  WriteRegStr HKCU "{registration}" "DisplayName" "{package_id}"
+  WriteRegStr HKCU "{registration}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
+  WriteRegStr HKCU "{registration}" "DisplayVersion" "{version}"
+  WriteRegStr HKCU "{registration}" "InstallLocation" "$INSTDIR"
+  IfErrors publication_failed
   CreateShortCut "$SMPROGRAMS\{package_id}.lnk" "$INSTDIR\{payload}\runtime\pythonw.exe" '-I -B "$INSTDIR\{payload}\launch.py"'
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\{package_id}" "DisplayName" "{package_id}"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\{package_id}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\{package_id}" "DisplayVersion" "{version}"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\{package_id}" "InstallLocation" "$INSTDIR"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\{package_id}" "BundleDirectory" "$INSTDIR\{payload}"
+  IfErrors publication_failed
+  WriteRegStr HKCU "{registration}" "BundleDirectory" "$INSTDIR\{payload}"
+  IfErrors publication_failed
+  ${{GetParent}} "$PreviousPayload" $0
+  StrCmp $0 "$INSTDIR" 0 done
+  ${{GetFileName}} "$PreviousPayload" $0
+  StrCpy $1 $0 8
+  StrCmp $1 "payload-" 0 done
+  StrLen $1 $0
+  StrCmp $1 24 0 done
+  IfFileExists "$PreviousPayload\manifest.json" 0 done
+  RMDir /r /REBOOTOK "$PreviousPayload"
+  Goto done
+publication_failed:
+  MessageBox MB_OK|MB_ICONSTOP "Serpens could not register the installation." /SD IDOK
+  SetErrorLevel 3
+  Abort
+done:
 SectionEnd
 
 Section "Uninstall"
+  ReadRegStr $0 HKCU "{registration}" "InstallLocation"
+  StrCmp $0 "$INSTDIR" 0 remove_local
   Delete "$SMPROGRAMS\{package_id}.lnk"
-  DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\{package_id}"
-  RMDir /r "$INSTDIR\{payload}"
+  DeleteRegKey HKCU "{registration}"
+remove_local:
+  RMDir /r /REBOOTOK "$INSTDIR\{payload}"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
 SectionEnd
@@ -81,6 +130,7 @@ def build_installer(bundle: Path, output: Path, package_id: str, version: str) -
     token = hashlib.sha256((bundle / "manifest.json").read_bytes()).hexdigest()[:16]
     with tempfile.TemporaryDirectory(prefix=".nsis-", dir=output.parent) as directory:
         temporary = Path(directory)
+        environment["TEMP"] = environment["TMP"] = str(temporary)
         target = temporary / output.name
         script = temporary / "install.nsi"
         script.write_text(_script(bundle, target, package_id, version, f"payload-{token}"),

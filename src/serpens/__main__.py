@@ -108,10 +108,17 @@ def installed_main(bundle):
     action = parser.add_mutually_exclusive_group()
     action.add_argument("--doctor", action="store_true")
     action.add_argument("--verify", action="store_true")
+    action.add_argument("--check-runtime", action="store_true")
     parser.add_argument("--profile", type=Path)
     parser.add_argument("--report", type=Path)
     args = parser.parse_args()
     try:
+        if args.check_runtime and sys.platform == "win32":
+            from serpens.host.win32 import webview2_version
+
+            if not webview2_version(bundle / "tools" / "WebView2Loader.dll"):
+                raise RuntimeError("The WebView2 loader returned no runtime version")
+            return 0
         manifest = json.loads((bundle / "manifest.json").read_text(encoding="utf-8"))
         config = ProjectConfig.load(bundle / "app", mode=manifest["mode"])
         app = load_app(config)
