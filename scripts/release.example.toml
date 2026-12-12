@@ -1,5 +1,0 @@
-# Copy to release.local.toml and fill in the PyPI API token.
-pypi_token = ""
-
-# Leave empty to use the npm CLI session created by npm login.
-npm_token = ""

@@ -51,7 +51,7 @@ Vue 和 React 的前端源码在 `src/`。Python 应用、权限、图标和启�
 | [IPC 与权限](docs/ipc-security.md) | Brownfield、Isolation 和能力控制 |
 | [插件与 worker](docs/plugins.md) | Python 插件和独立工作进程 |
 | [自动更新](docs/updater.md) | 签名、发现、下载和安装更新 |
-| [发行与验收](docs/release.md) | 发布框架、安装应用和运行平台回归 |
+| [构建与验收](docs/release.md) | 构建分发产物、安装应用和运行平台回归 |
 
 ## 参与开发
 

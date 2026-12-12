@@ -5,7 +5,11 @@ __pycache__/
 .artifacts/
 .serpens/
 
+/docs/release.local.md
+/scripts/release.py
+/scripts/release.example.toml
 /scripts/release.local.toml
+/scripts/test_release_script.py
 .env
 .env.*
 !.env.example

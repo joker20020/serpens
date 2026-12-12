@@ -17,42 +17,15 @@ uv venv --python /usr/bin/python3 --system-site-packages
 
 新应用首次通过 `uv sync` 同步依赖并生成 `uv.lock`，后续用 `uv sync --locked` 复现锁定的环境。Ubuntu 上如果 WebKitGTK 启动报告 `bwrap: setting up uid map: Permission denied`，可安装发行版的 `apparmor-profiles` 并用 `sudo apparmor_parser -r /usr/share/apparmor/extra-profiles/bwrap-userns-restrict` 加载 Bubblewrap 专用配置。
 
-## 发布框架到 PyPI 和 npm
-
-发布脚本需要 uv、Python 3.11 或更高版本，以及 Node.js 和 npm。它校验 `pyproject.toml`、`packages/cli/package.json` 和 `packages/create-serpens/package.json` 使用同一个三段式发行版本，再按 `serpens-desktop`、`@serpens-app/cli` 和 `create-serpens` 的顺序上传。首次发布需要 PyPI token 对项目的创建或发布权限，以及对应 npm 包名和作用域权限。[uv 发布文档](https://docs.astral.sh/uv/guides/package/#publishing-your-package) · [npm 公开作用域包](https://docs.npmjs.com/creating-and-publishing-scoped-public-packages/)
-
-### 首次设置 npm 作用域
-
-`@serpens-app/cli` 发布在 `@serpens-app` 作用域下。如果你的 npm 用户名是 `serpens-app`，可用该账户直接发布。使用其他用户名时，在 npm 官网通过 **Add an Organization** 创建 `serpens-app`，选择 **Unlimited public packages** 免费方案。如果组织已存在，请由组织所有者授予你的 npm 账号发布权限。[npm 创建组织](https://docs.npmjs.com/creating-an-organization/) · [npm 作用域规则](https://docs.npmjs.com/about-scopes/)
-
-通过 `npm login --registry https://registry.npmjs.org` 登录具有发布权限的账户，并用 `npm whoami --registry https://registry.npmjs.org` 核对用户名。如果使用 `npm_token`，其授权范围需包含 `@serpens-app`，同时具备直接发布权限。`E404 Scope not found` 表示本次请求未找到可用的发布作用域，需要先核对组织和凭据的权限。[npm 发布验证](https://docs.npmjs.com/requiring-2fa-for-package-publishing-and-settings-modification/)
-
-### 构建与上传
-
-把 `scripts/release.example.toml` 复制为 `scripts/release.local.toml`，填入 PyPI API token。使用 npm 登录会话时，将 `npm_token` 留空。npm 自 2027 年 1 月起将停止用此类 token 直接发布，届时本地发布使用 `npm login` 和交互验证。凭据文件和本地 `.npmrc`、`.pypirc`、`.env` 已列入 Git 忽略规则。[npm token 政策](https://docs.npmjs.com/using-private-packages-in-a-ci-cd-workflow/)
-
-从仓库根目录执行。第一条命令只构建产物，第二条命令构建并上传。两条命令默认写入 `.artifacts/release/<版本>/`，如果你依次执行两条命令，请用 `--from-dir` 发布第一步已构建的产物。
-
-```bash
-uv run --no-project --python ">=3.11" python scripts/release.py
-uv run --no-project --python ">=3.11" python scripts/release.py --publish
-```
-
-已有构建产物或上传中途失败时，使用 `--from-dir` 指向实际版本目录。脚本核对 `SHA256SUMS`，跳过注册表中内容完全一致的版本，同版本内容不同会报错。`--out-dir` 可为新构建指定一个尚未存在的输出目录。
-
-```bash
-uv run --no-project --python ">=3.11" python scripts/release.py --publish --from-dir .artifacts/release/0.1.0
-```
-
-完成发布后，可按 Quickstart 安装分发版并创建应用。[分发版 Quickstart](quickstart.md)
-
 ## 用本地产物验证安装入口
 
 从 Serpens 源码仓库根目录构建框架 wheel、两个 npm tarball 和测试用 notes 插件 wheel。
 
 ```bash
-uv run --no-project --python ">=3.11" python scripts/release.py --out-dir .artifacts/distribution
+uv build --no-sources --wheel --out-dir .artifacts/distribution
 uv build --wheel --out-dir .artifacts/distribution examples/plugins/notes
+npm pack ./packages/cli --ignore-scripts --pack-destination .artifacts/distribution
+npm pack ./packages/create-serpens --ignore-scripts --pack-destination .artifacts/distribution
 ```
 
 在源码仓库外的测试目录中创建应用。把下列命令中的绝对路径替换成刚生成的文件。通过本地脚手架 tarball 执行创建命令，同时为生成项目指定同批次的 CLI tarball 和 Python wheel。Ubuntu 用户在 `src-serpens/` 首次同步前执行 `uv venv --python /usr/bin/python3 --system-site-packages`。将 `vue` 改为 `react` 可验证另一种官方 Vite 模板。
