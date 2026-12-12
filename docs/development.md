@@ -2,6 +2,34 @@
 
 从仓库根目录按 [README](../README.md) 创建项目。生成器要求目标目录尚未存在，目录名使用小写字母、数字和连字符，并以字母开头。模板创建一个 `main` 窗口和本地笔记命令。需要学习插件或多窗口授权时，运行仓库中的 [notes 示例](../examples/notes/serpens.toml)。
 
+## 推荐项目结构
+
+```text
+my-notes/
+├── pyproject.toml       # 项目元数据和 Python 依赖
+├── uv.lock              # 依赖锁文件，运行 uv add 或 uv sync 后生成
+├── .venv/               # uv 管理的开发、调试和构建环境
+├── .gitignore
+├── app.py               # Python 应用入口，默认 app:create_app
+├── serpens.toml         # 应用、窗口、IPC 和插件配置
+├── capabilities.toml    # 窗口权限和作用域
+├── brownfield/
+│   └── index.html       # 默认模式的页面入口
+├── isolation/
+│   └── index.html       # Isolation 模式的页面入口
+├── frame/
+│   ├── index.html       # 独立隔离帧
+│   └── frame.js         # 隔离引导、策略和认证封装
+├── sdk/
+│   ├── bridge.js        # 两种模式共用的前端 IPC SDK
+│   └── notes.js         # 笔记示例的页面逻辑
+└── notes.json           # 笔记示例数据
+```
+
+提交 `pyproject.toml` 和 `uv.lock`，在各目标平台用 uv 创建本地 `.venv`。Python 业务增多时可将模块组织到项目根目录下的包里，例如在 `my_notes/application.py` 定义工厂，并将 `app.entry` 更新为 `my_notes.application:create_app`。
+
+使用前端构建工具时，让对应模式的静态产物保留模板中的 `index.html` 入口和 SDK 引用。仅发布默认 Brownfield 模式时，运行所需的页面入口是 `brownfield/index.html`。同时发布 Isolation 时，保留 `isolation/index.html` 与独立的 `frame/` 资源。启用更新插件时，在项目根目录添加 `updater.toml`。[自动更新配置](updater.md)
+
 ## 项目环境与入口
 
 CLI 从 `--project` 向上查找最近的 `pyproject.toml`，选用该目录下的 `.venv`。从其他 Python 启动 CLI 时，它会重新进入项目解释器。用 `uv add` 声明依赖，用 `uv sync --locked` 复原已锁定的环境。Ubuntu 24.04 使用发行版 Python 3.12 和可见系统 GI 绑定的虚拟环境。IDE 调试时选择 Windows 的 `.venv/Scripts/python.exe` 或 Ubuntu 的 `.venv/bin/python`，模块填 `serpens`，参数填 `dev`，工作目录选模板项目根目录。
@@ -16,7 +44,7 @@ CLI 从 `--project` 向上查找最近的 `pyproject.toml`，选用该目录下�
 | `security.ipc.mode`、`security.ipc.isolation_dir` | 默认 `brownfield`，隔离策略目录默认 `frame` |
 | `plugins.<id>` | 选择发行包、启用插件及进程命令，见[插件开发](plugins.md) |
 
-项目在 `brownfield/`、`isolation/` 下分别提供 `index.html`，共享的 JS 放在 `sdk/`。开发宿主使用本地资源。启动 `dev` 前运行 `uv run --locked python -m serpens doctor` 可以核对解释器、实际桌面后端、模式、有效授权与未收集的依赖来源。用 `--mode isolation` 可覆盖本次命令的配置。
+开发宿主使用本地资源。启动 `dev` 前运行 `uv run --locked python -m serpens doctor` 可以核对解释器、实际桌面后端、模式、有效授权与未收集的依赖来源。用 `--mode isolation` 可覆盖本次命令的配置。
 
 ## 从页面调用命令
 
