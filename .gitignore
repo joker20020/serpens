@@ -4,3 +4,10 @@ __pycache__/
 .pytest_cache/
 .artifacts/
 .serpens/
+
+/scripts/release.local.toml
+.env
+.env.*
+!.env.example
+.npmrc
+.pypirc

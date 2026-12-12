@@ -2,6 +2,8 @@
 
 Serpens 提供 Vue、React 和静态 HTML 模板。脚手架生成项目文件和 `src-serpens/pyproject.toml`。开发者在 `src-serpens/` 显式执行 `uv sync`，生成 `uv.lock` 和 `.venv`。开发、诊断与构建使用该环境。
 
+从 npm 或 PyPI 安装成品后，可按 Quickstart 创建项目、编辑前后端并构建桌面安装包。[使用分发版开发应用](quickstart.md)
+
 ## 选择模板
 
 | 参数 | 前端 | 开发入口 |

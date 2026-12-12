@@ -15,15 +15,34 @@ uv venv --python /usr/bin/python3 --system-site-packages
 
 新应用首次通过 `uv sync` 同步依赖并生成 `uv.lock`，后续用 `uv sync --locked` 复现锁定的环境。Ubuntu 上如果 WebKitGTK 启动报告 `bwrap: setting up uid map: Permission denied`，可安装发行版的 `apparmor-profiles` 并用 `sudo apparmor_parser -r /usr/share/apparmor/extra-profiles/bwrap-userns-restrict` 加载 Bubblewrap 专用配置。
 
-## 用本地产物验证安装入口
+## 发布框架到 PyPI 和 npm
 
-从 Serpens 源码仓库根目录构建框架 wheel、测试用 notes 插件 wheel 和两个 npm tarball。
+发布脚本需要 uv、Python 3.11 或更高版本，以及 Node.js 和 npm。它校验 `pyproject.toml`、`packages/cli/package.json` 和 `packages/create-serpens/package.json` 使用同一个三段式发行版本，再按 `serpens-desktop`、`@serpens-app/cli` 和 `create-serpens` 的顺序上传。首次发布需要 PyPI token 对项目的创建或发布权限，以及对应 npm 包名和作用域权限。[uv 发布文档](https://docs.astral.sh/uv/guides/package/#publishing-your-package) · [npm 公开作用域包](https://docs.npmjs.com/creating-and-publishing-scoped-public-packages/)
+
+把 `scripts/release.example.toml` 复制为 `scripts/release.local.toml`，填入 PyPI API token。npm 可先运行 `npm login`，按账户要求完成验证，然后将 `npm_token` 留空。注册表支持直接发布的账户也可填写有发布权限的 npm token。npm 自 2027 年 1 月起将停止用此类 token 直接发布，届时本地发布使用 `npm login` 和交互验证。凭据文件和本地 `.npmrc`、`.pypirc`、`.env` 已列入 Git 忽略规则。[npm 发布验证](https://docs.npmjs.com/requiring-2fa-for-package-publishing-and-settings-modification/) · [npm token 政策](https://docs.npmjs.com/using-private-packages-in-a-ci-cd-workflow/)
+
+从仓库根目录执行。第一条命令只构建产物，第二条命令构建并上传。两条命令默认写入 `.artifacts/release/<版本>/`，如果你依次执行两条命令，请用 `--from-dir` 发布第一步已构建的产物。
 
 ```bash
-uv build --wheel --out-dir .artifacts/distribution
+uv run --no-project --python ">=3.11" python scripts/release.py
+uv run --no-project --python ">=3.11" python scripts/release.py --publish
+```
+
+已有构建产物或上传中途失败时，使用 `--from-dir` 指向实际版本目录。脚本核对 `SHA256SUMS`，跳过注册表中内容完全一致的版本，同版本内容不同会报错。`--out-dir` 可为新构建指定一个尚未存在的输出目录。
+
+```bash
+uv run --no-project --python ">=3.11" python scripts/release.py --publish --from-dir .artifacts/release/0.1.0
+```
+
+完成发布后，可按 Quickstart 安装分发版并创建应用。[分发版 Quickstart](quickstart.md)
+
+## 用本地产物验证安装入口
+
+从 Serpens 源码仓库根目录构建框架 wheel、两个 npm tarball 和测试用 notes 插件 wheel。
+
+```bash
+uv run --no-project --python ">=3.11" python scripts/release.py --out-dir .artifacts/distribution
 uv build --wheel --out-dir .artifacts/distribution examples/plugins/notes
-npm pack ./packages/cli --pack-destination .artifacts/distribution
-npm pack ./packages/create-serpens --pack-destination .artifacts/distribution
 ```
 
 在源码仓库外的测试目录中创建应用。把下列命令中的绝对路径替换成刚生成的文件。通过本地脚手架 tarball 执行创建命令，同时为生成项目指定同批次的 CLI tarball 和 Python wheel。Ubuntu 用户在 `src-serpens/` 首次同步前执行 `uv venv --python /usr/bin/python3 --system-site-packages`。将 `vue` 改为 `react` 可验证另一种官方 Vite 模板。
@@ -43,8 +62,6 @@ npm run serpens build
 运行 `npm run serpens dev` 可以打开桌面窗口进行交互检查。`dev --verify` 会检查启动页图标加载、握手后收起、前端渲染、`app.ping` 回复及越权请求的拒绝结果。用 `npm run serpens doctor` 确认安装了 notes 插件，且主窗口仍只有模板授予的权限。使用 `npm run serpens -- dev --verify --mode isolation` 和 `npm run serpens -- build --mode isolation` 验收 Isolation。npm CLI 默认将应用产物输出到项目根目录的 `.artifacts/dist/`。
 
 单独验证 Python wheel 时，先在测试 Python 环境用 pip 安装 wheel，再用安装后的 `serpens init` 创建 `vanilla` 项目。进入项目的 `src-serpens/` 运行 `uv sync`，再运行 `uv run --no-sync python -m serpens dev --verify` 和 `uv run --no-sync python -m serpens build`。[通过 pip 安装](development.md#通过-pip-安装)
-
-发布到公共注册表前，先检查版本、发行名和包属主。面向 npm 的脚手架通过 uv 获取相应的 Python 发行版，因此发布顺序为 PyPI wheel、npm CLI、npm 脚手架。首次公开发布时还需完成对应注册表的包和发布权限配置。
 
 ## 构建笔记示例
 

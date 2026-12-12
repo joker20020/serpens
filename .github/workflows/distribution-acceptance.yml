@@ -27,11 +27,8 @@ jobs:
       - name: Pack the Python and npm distributions
         run: |
           archives="$RUNNER_TEMP/serpens-distribution"
-          mkdir -p "$archives"
-          uv build --wheel --out-dir "$archives"
+          uv run --no-project --python ">=3.11" python scripts/release.py --out-dir "$archives"
           uv build --wheel --out-dir "$archives" examples/plugins/notes
-          npm pack ./packages/create-serpens --pack-destination "$archives"
-          npm pack ./packages/cli --pack-destination "$archives"
           cp .github/scripts/{run-distribution-acceptance,run-ubuntu-desktop,run-with-diagnostics}.sh "$archives"
           cd "$archives"
           sha256sum -- *.whl *.tgz > SHA256SUMS
