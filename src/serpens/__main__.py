@@ -39,17 +39,16 @@ def load_app(config: ProjectConfig) -> App:
 def _loader():
     if sys.platform != "win32":
         return None
-    loader = os.getenv("SERPENS_WEBVIEW2_LOADER")
-    if not loader:
-        raise ValueError("Set SERPENS_WEBVIEW2_LOADER to the WebView2 SDK loader")
-    return Path(loader).resolve(strict=True)
+    from serpens.host.webview2_loader import resolve_loader
+
+    return resolve_loader()
 
 
 def _diagnose(config, plan, loader):
     target = _target()
     if target == "windows":
-        from serpens.host.win32 import webview2_version
-        version, display = webview2_version(loader), "windows"
+        from serpens.host.webview2_runtime import probe_runtime
+        version, display = probe_runtime(loader), "windows"
     else:
         from serpens.host.linux import engine_info
         version, display = engine_info()
@@ -110,15 +109,17 @@ def installed_main(bundle):
     action.add_argument("--doctor", action="store_true")
     action.add_argument("--verify", action="store_true")
     action.add_argument("--check-runtime", action="store_true")
+    action.add_argument("--ensure-runtime", action="store_true")
     parser.add_argument("--profile", type=Path)
     parser.add_argument("--report", type=Path)
     args = parser.parse_args()
     try:
-        if args.check_runtime and sys.platform == "win32":
-            from serpens.host.win32 import webview2_version
+        if args.check_runtime or args.ensure_runtime:
+            if sys.platform != "win32":
+                raise ValueError("The WebView2 Runtime commands require Windows")
+            from serpens.host.webview2_runtime import ensure_runtime, probe_runtime
 
-            if not webview2_version(bundle / "tools" / "WebView2Loader.dll"):
-                raise RuntimeError("The WebView2 loader returned no runtime version")
+            (ensure_runtime if args.ensure_runtime else probe_runtime)(bundle / "tools" / "WebView2Loader.dll")
             return 0
         manifest = json.loads((bundle / "manifest.json").read_text(encoding="utf-8"))
         config = ProjectConfig.load(bundle / "app", mode=manifest["mode"])
@@ -196,6 +197,10 @@ def main() -> int:
             format = args.format or ("installer" if target == "windows" else "deb")
             print(build(config, plan, args.output, format, loader))
         else:
+            if target == "windows":
+                from serpens.host.webview2_runtime import ensure_runtime
+
+                ensure_runtime(loader)
             report = _launch(config, plan, app, config.root / ".serpens" / "desktop", loader, verify=args.verify)
             if args.verify:
                 print(json.dumps(report, ensure_ascii=True))

@@ -166,11 +166,18 @@ def webview2_version(loader):
         c.WinDLL(str(loader)), "GetAvailableCoreWebView2BrowserVersionString", HRESULT, W, PTR(P)
     )
     version = P()
-    check(query_version(None, c.byref(version)))
-    try:
-        return c.wstring_at(version)
-    finally:
-        free(version)
+    status = query_version(None, c.byref(version))
+    if status & 0xffffffff != 0x80070002:  # HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND)
+        check(status)
+        if version:
+            try:
+                return c.wstring_at(version)
+            finally:
+                free(version)
+
+    from .webview2_runtime import WebView2RuntimeMissing
+
+    raise WebView2RuntimeMissing("Microsoft Edge WebView2 Evergreen Runtime is unavailable")
 
 
 def method(interface, slot, result, signature, *args):

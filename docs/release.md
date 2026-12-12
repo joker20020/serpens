@@ -4,7 +4,9 @@
 
 ## 构建前准备
 
-Windows 11 x64 需要 x64 WebView2Loader.dll、系统 WebView2 Evergreen Runtime 和 NSIS 编译器。用 `SERPENS_WEBVIEW2_LOADER` 和 `SERPENS_MAKENSIS` 指向构建机上的对应文件。Loader 随应用分发，目标机提供 WebView2 Runtime。
+Windows 11 x64 构建安装包需要 NSIS 编译器。安装到默认位置或加入 `PATH`，也可用 `SERPENS_MAKENSIS` 指向 `makensis.exe`。Serpens 的 Python 分发包随附官方 x64 WebView2 Loader，构建时会把它复制到应用包。高级场景可用 `SERPENS_WEBVIEW2_LOADER` 指向其他兼容的 Loader。[随包分发的 SDK](../src/serpens/host/webview2_sdk/README.md)
+
+`serpens dev` 和 Windows 安装器先检测系统的 Evergreen Runtime。如果缺少 Runtime，两者从微软下载引导程序，核对微软数字签名后静默安装。普通用户运行时使用当前用户的安装权限。已装有 Runtime 的机器可离线安装和运行 Serpens 应用。完全离线的新机器可预装微软的 Evergreen 独立安装包。[WebView2 Runtime 分发](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution)
 
 Ubuntu 24.04 x86_64 使用系统 CPython 3.12 与发行版的 GI 绑定。运行系统依赖安装命令，再到生成应用的 `src-serpens/` 或 Serpens 源码仓库根目录创建对应的 Python 环境。
 
@@ -86,7 +88,7 @@ uv run --locked python -m serpens build --project examples/notes --mode brownfie
 
 ## 重跑验收
 
-**Windows。** 设置 x64 WebView2 Loader 路径，从源码仓库根目录运行契约测试和两组 WebView2 回归。
+**Windows。** 从源码仓库根目录运行契约测试和两组 WebView2 回归。测试使用仓库随附的 Loader 和系统 Evergreen Runtime。
 
 ```powershell
 uv run --locked pytest tests/contracts

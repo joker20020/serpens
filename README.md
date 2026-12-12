@@ -17,7 +17,7 @@ Serpens 在系统 WebView 中渲染界面，由 Python 管理原生窗口、IPC�
 
 ## 快速开始
 
-按 Quickstart 准备 uv 和系统 WebView，再用下列命令安装已发布的脚手架并启动 Vue 应用。将 `vue` 改为 `react` 可使用 React。Quickstart 也提供通过 PyPI 安装并创建纯 HTML 应用的流程。[分发版 Quickstart](docs/quickstart.md)
+按 Quickstart 准备 uv 和平台依赖，再用下列命令安装已发布的脚手架并启动 Vue 应用。Windows 由 Serpens 自动准备 WebView2。将 `vue` 改为 `react` 可使用 React，也可通过 PyPI 安装后创建纯 HTML 应用。[分发版 Quickstart](docs/quickstart.md)
 
 Ubuntu 用户在 `src-serpens/` 首次执行 `uv sync` 前，先运行 `uv venv --python /usr/bin/python3 --system-site-packages`。
 

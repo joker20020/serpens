@@ -23,3 +23,14 @@ def test_unbranded_windows_installer_clears_old_display_icon(tmp_path):
     assert '\nIcon ' not in script and '\nUninstallIcon ' not in script
     assert 'Name "tagfile 0.3.0"' in script
     assert 'DeleteRegValue HKCU ' in script and '"DisplayIcon"' in script
+
+
+def test_windows_installer_ensures_runtime_before_publishing_and_on_repair(tmp_path):
+    script = _script(tmp_path / "bundle", tmp_path / "setup.exe", "tagfile", "0.3.0", "payload-test")
+    extract, remaining = script.split("verify_active:", 1)
+    repair, publish = remaining.split("runtime_ready:", 1)
+    assert "--ensure-runtime" in extract and "--ensure-runtime" in repair
+    assert "--check-runtime" not in script
+    assert "Goto discard_payload" in extract
+    assert "discard_payload" not in repair
+    assert "WriteUninstaller" in publish

@@ -194,7 +194,7 @@ const summary = await invoke("report.summary", { rows: [10, 20] })
 1. **捕获实测环境。** build 调用该解释器读取版本、ABI、CPU、基础安装位置和实际安装目录。以环境中的包文件、原生扩展、分发元数据和包数据为输入，包括手工安装的包和开发工具。版本清单和内容哈希作为构建输出，用于核对和定位差异。默认路径不联网重新解析、升级或替换 Python 包。副本在暂存目录中组装，开发环境保持可继续调试。
 2. **转换为可搬移的私有运行时。** 标准 venv 引用基础 CPython，启动脚本也可能记录开发机绝对路径。构建器收集该基础安装的解释器、标准库及其扩展，合入虚拟环境实际安装的文件，生成指向交付环境的入口，并核对原生库依赖。对 editable 安装、指向项目外的 .pth 或符号链接、系统 site-packages 及无法搬移的基础安装，doctor 列出具体来源和处理方式。项目自身的源码按项目入口随包交付；其他外部来源需显式纳入或转换为可分发的包。遇到无法收集的依赖，构建报出具体缺项。[Python 虚拟环境的路径与可移植性](https://docs.python.org/3/library/venv.html#how-venvs-work)
 3. **组装目录。** 运行时、应用 wheel、静态资源和发行清单随包安装；设置、缓存和日志进入用户数据目录。Windows 快捷方式直接指向包内 pythonw.exe 并传入隔离启动参数及模块入口，Linux 桌面入口以绝对路径启动私有解释器。启动时忽略用户 site 和外部 PYTHONPATH，工作进程复用同一解释器。
-4. **交付系统依赖。** 在 Windows 11 x64 和 Ubuntu 24.04 x86_64 分别验收对应产物。建议 Windows 使用安装器，Ubuntu 使用 deb 包。Windows 检查 Evergreen WebView2 Runtime；离线介质可附官方独立安装程序。Ubuntu 声明发行版对应的 GTK、WebKitGTK 和 GI 运行依赖；完全离线安装还需备齐同一发行版的系统包。基础交付目标为完成安装后断网运行。[WebView2 分发](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution)
+4. **交付系统依赖。** 在 Windows 11 x64 和 Ubuntu 24.04 x86_64 分别验收对应产物。Windows 安装包随附 x64 WebView2 Loader，缺少 Evergreen Runtime 时自动联网安装。离线机器可预装微软的独立安装包。Ubuntu deb 声明发行版对应的 GTK、WebKitGTK 和 GI 运行依赖，完全离线安装还需备齐同一发行版的系统包。基础交付目标为完成安装后断网运行。[WebView2 分发](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution)
 5. **做可重定位验证。** 比对开发环境与暂存环境的 CPython 版本、ABI、包清单和原生扩展文件。把成品安装到包含非 ASCII 字符和空格的新路径，在无法访问项目 .venv 和基础 Python 的干净系统上，运行同一组业务冒烟测试。检查原生扩展依赖的动态库解析位置，并随包保留第三方许可证和组件清单。升级按完整应用版本替换运行时与依赖；用户数据独立保留。
 
 **高级配置。** 开发者可显式指定其他虚拟环境路径、可重定位的基础 CPython、额外动态库和外部工具。自定义环境仍可走同一套运行、调试和成品验证流程。Windows 与 Linux 各自在对应平台准备并验证虚拟环境。Linux 的系统库兼容范围、CPU 架构和 WebView 版本由目标平台验收矩阵单独记录。

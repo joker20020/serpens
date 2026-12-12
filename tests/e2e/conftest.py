@@ -102,12 +102,15 @@ def native(request, source_revision):
     if sys.getwindowsversion().build < 22000 or platform.machine().upper() not in ("AMD64", "X86_64"):
         result["reason"] = "unsupported_os"
         pytest.fail("Windows acceptance requires Windows 11 x64.")
-    loader = os.getenv("SERPENS_WEBVIEW2_LOADER")
-    if not loader or not Path(loader).is_file():
+    from serpens.host.webview2_loader import resolve_loader
+
+    try:
+        loader = resolve_loader()
+    except OSError as error:
         result["reason"] = "webview2_loader_missing"
-        pytest.fail("Set SERPENS_WEBVIEW2_LOADER to the official x64 WebView2Loader.dll.")
+        pytest.fail(str(error))
     result["actual_desktop"] = "windows"
-    return NativeCell(desktop, mode, result, Path(loader))
+    return NativeCell(desktop, mode, result, loader)
 
 
 @pytest.fixture

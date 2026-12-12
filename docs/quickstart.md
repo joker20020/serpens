@@ -6,11 +6,7 @@ Serpens 发布到公共注册表后，可用 npm 创建 Vue 或 React 应用，�
 
 - 安装 uv 和 Python 3.11 或更高版本。Ubuntu 24.04 使用系统 Python 3.12，以便加载发行版提供的 GI 绑定。
 - 使用 Vue 或 React 时，安装 Node.js 24 和 npm。
-- Windows 11 x64 需要 WebView2 Evergreen Runtime 和 x64 SDK Loader。从 NuGet 下载 `Microsoft.Web.WebView2`，将 `.nupkg` 作为 ZIP 解压，取出 `runtimes/win-x64/native/WebView2Loader.dll`。下列 PowerShell 命令为当前终端配置 Loader 路径，运行前将路径替换为实际文件。[WebView2 SDK](https://www.nuget.org/packages/Microsoft.Web.WebView2/) · [Evergreen Runtime](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution)
-
-```powershell
-$env:SERPENS_WEBVIEW2_LOADER = 'C:\path\to\WebView2Loader.dll'
-```
+- Windows 11 x64 上直接启动即可。Serpens 的 Python 分发包随附微软的 x64 WebView2 Loader，使用系统的 Evergreen Runtime。缺少 Runtime 时，首次 `serpens dev` 或运行 Windows 安装器会联网安装。[WebView2 分发](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution)
 
 Ubuntu 24.04 x86_64 在 Wayland 和 X11 上都需要 GTK 4 与 WebKitGTK 6.0。安装系统依赖后再创建应用。[平台依赖与打包工具](release.md#构建前准备)
 

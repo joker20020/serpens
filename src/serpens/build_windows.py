@@ -79,11 +79,11 @@ extract:
   File /r "{files}"
   IfErrors extraction_failed
   ClearErrors
-  ExecWait '"$INSTDIR\{payload}\runtime\python.exe" -I -B "$INSTDIR\{payload}\launch.py" --check-runtime' $0
+  ExecWait '"$INSTDIR\{payload}\runtime\python.exe" -I -B "$INSTDIR\{payload}\launch.py" --ensure-runtime' $0
   IfErrors no_runtime
   StrCmp $0 "0" runtime_ready
 no_runtime:
-  MessageBox MB_OK|MB_ICONSTOP "Serpens could not start with the installed WebView2 Runtime." /SD IDOK
+  MessageBox MB_OK|MB_ICONSTOP "Serpens could not access or install the WebView2 Evergreen Runtime. Check your connection or install the Microsoft runtime and retry." /SD IDOK
   StrCpy $0 2
   Goto discard_payload
 extraction_failed:
@@ -96,11 +96,11 @@ discard_payload:
   Abort
 verify_active:
   ClearErrors
-  ExecWait '"$INSTDIR\{payload}\runtime\python.exe" -I -B "$INSTDIR\{payload}\launch.py" --check-runtime' $0
+  ExecWait '"$INSTDIR\{payload}\runtime\python.exe" -I -B "$INSTDIR\{payload}\launch.py" --ensure-runtime' $0
   IfErrors active_unavailable
   StrCmp $0 "0" done
 active_unavailable:
-  MessageBox MB_OK|MB_ICONSTOP "The active installation could not start with WebView2." /SD IDOK
+  MessageBox MB_OK|MB_ICONSTOP "The active installation could not access or install the WebView2 Evergreen Runtime." /SD IDOK
   SetErrorLevel 2
   Abort
 runtime_ready:
