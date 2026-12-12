@@ -44,8 +44,8 @@ npx serpens dev
 Python 发行包名为 `serpens-desktop`，代码仍通过 `import serpens` 导入框架。包发布后用 `python -m pip install serpens-desktop` 安装。使用本地 wheel 时，在有 pip 的 Python 环境中执行下列命令，并替换 wheel 路径。用于执行脚手架的环境与生成应用的 uv 项目环境各自独立。
 
 ```text
-python -m pip install "/path/to/serpens_desktop-0.1.0-py3-none-any.whl"
-serpens init my-app --template vanilla --framework-wheel "/path/to/serpens_desktop-0.1.0-py3-none-any.whl"
+python -m pip install "/path/to/serpens_desktop-0.2.0-py3-none-any.whl"
+serpens init my-app --template vanilla --framework-wheel "/path/to/serpens_desktop-0.2.0-py3-none-any.whl"
 cd my-app/src-serpens
 uv sync
 uv run --no-sync python -m serpens dev
@@ -92,6 +92,7 @@ npm CLI 直接运行已经同步好的 `src-serpens/.venv` 解释器，并要求
 | `app.entry` | 创建 `App` 的零参数工厂，格式为 `module:function` |
 | `app.windows` | 唯一的窗口标签列表，用于创建窗口、匹配能力 |
 | `app.title` | 可选的初始原生窗口标题，也用于安装程序或桌面入口的显示名称 |
+| `app.minimize_to_tray` | 默认为 `false`。启用后，第一个配置窗口可以最小化到系统托盘 |
 | `app.icon.windows`、`app.icon.linux` | 可选的应用图标。Windows 使用 ICO，Linux 使用 PNG，路径相对于 `serpens.toml` 所在目录 |
 | `app.verify` | 可选自检函数，接收已启动的宿主，返回可序列化的检查结果 |
 | `security.capabilities` | 相对于 Python 项目目录的权限文件，默认 `capabilities.toml` |
@@ -120,6 +121,19 @@ linux = "icons/app.png"
 `src-serpens/sdk/startup.html` 定义启动页内容，`startup.css` 定义样式。Vue 和 React 模板由 npm CLI 将启动页插入桌面构建的 HTML。纯 HTML 模板在初始化时把这段内容写入 `brownfield/index.html` 和 `isolation/index.html`，后续可直接编辑这两个页面。浏览器运行 Vite 时看到原有前端页面。
 
 启动页在当前文档的 IPC 握手收到 `ready` 后自动收起。这个步骤使用 SDK 的连接状态，无需额外命令权限。页面使用本地 SDK 资源，两种 IPC 模式的窗口授权规则适用。若自定义启动页结构，也要更新 `app.py` 中的 `verify_roundtrip`。
+
+### 最小化到托盘
+
+在 `src-serpens/serpens.toml` 的现有 `[app]` 表中加入以下配置，启用第一个窗口的托盘行为。
+
+```toml
+[app]
+minimize_to_tray = true
+```
+
+Windows 使用系统窗口的最小化按钮。Ubuntu 的 Wayland 与 X11 使用 Serpens 提供的标题栏最小化按钮。Ubuntu 需要桌面提供兼容 StatusNotifierItem 的托盘，菜单由支持 DBusMenu 的桌面显示，例如启用了 AppIndicator 扩展的 GNOME 或 KDE Plasma。托盘不可用时，窗口正常最小化。
+
+托盘菜单的 **Open** 恢复原窗口和 WebView 会话，**Exit** 使用应用的正常退出流程。窗口关闭按钮仍关闭窗口。配置在 Brownfield 和 Isolation 中均生效，无需添加 IPC 权限。
 
 ## 从页面调用命令
 

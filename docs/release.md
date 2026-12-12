@@ -31,7 +31,7 @@ npm pack ./packages/create-serpens --ignore-scripts --pack-destination .artifact
 在源码仓库外的测试目录中创建应用。把下列命令中的绝对路径替换成刚生成的文件。通过本地脚手架 tarball 执行创建命令，同时为生成项目指定同批次的 CLI tarball 和 Python wheel。Ubuntu 用户在 `src-serpens/` 首次同步前执行 `uv venv --python /usr/bin/python3 --system-site-packages`。将 `vue` 改为 `react` 可验证另一种官方 Vite 模板。
 
 ```bash
-npm exec --yes --package="/path/to/create-serpens-0.1.0.tgz" -- create-serpens my-app --template vue --npm-cli "/path/to/serpens-app-cli-0.1.0.tgz" --framework-wheel "/path/to/serpens_desktop-0.1.0-py3-none-any.whl"
+npm exec --yes --package="/path/to/create-serpens-0.2.0.tgz" -- create-serpens my-app --template vue --npm-cli "/path/to/serpens-app-cli-0.2.0.tgz" --framework-wheel "/path/to/serpens_desktop-0.2.0-py3-none-any.whl"
 cd my-app
 npm install
 cd src-serpens
@@ -62,8 +62,10 @@ uv run --locked python -m serpens build --project examples/notes --mode brownfie
 | 格式 | 如何构建和运行 |
 | --- | --- |
 | bundle | 生成可搬移目录，默认在 `.artifacts/dist/`。Windows 用包内 `runtime/python.exe -I -B launch.py --doctor` 查看诊断 |
-| installer | 在 Windows 将 `--format` 设为 `installer`。每用户安装，开始菜单启动包内 Python。用相同应用 ID 和递增的三段版本构建升级包 |
+| installer | 在 Windows 将 `--format` 设为 `installer`。每用户安装，向导提供目录、快捷方式和安装后启动选项。用相同应用 ID 和递增的三段版本构建升级包 |
 | deb | 在 Ubuntu 将 `--format` 设为 `deb`。用 `sudo apt install ./文件名.deb` 安装。桌面入口或 `/usr/bin/<app.id>` 启动 `/opt/<app.id>` 下的私有解释器 |
+
+Windows 首次安装默认创建开始菜单快捷方式，桌面快捷方式可按需选择。完成页默认勾选启动应用。修复或升级会记住快捷方式选择。静默安装跳过向导和完成页，应用内更新沿用更新流程重启应用。
 
 对每个平台分别以 `--mode brownfield` 和 `--mode isolation` 构建。可用 `--output` 指定产物目录。安装后用户数据默认在 Windows 的 `%LOCALAPPDATA%/<app.id>/desktop` 或 Ubuntu 的 `$XDG_DATA_HOME/<app.id>/desktop`（默认以 `~/.local/share` 为根）。安装版支持 `--doctor`，配置了 `app.verify` 的应用还能运行 `--verify --report 文件名`。这两个参数组合在笔记示例中会输出权限判定、插件、worker、NumPy 及清单哈希。
 

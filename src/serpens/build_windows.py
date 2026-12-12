@@ -23,25 +23,136 @@ def _script(bundle, target, package_id, version, payload, *, title=None, icon=No
     if icon is not None:
         build_icon = _literal(bundle / "app" / icon)
         installed_icon = rf"$INSTDIR\{payload}\app\{_literal(PureWindowsPath(icon))}"
-        installer_icons = f'Icon "{build_icon}"\nUninstallIcon "{build_icon}"\n'
+        installer_icons = f'!define MUI_ICON "{build_icon}"\n!define MUI_UNICON "{build_icon}"\n'
         shortcut_icon = f' "{installed_icon}" 0'
         display_icon = rf'  WriteRegStr HKCU "{registration}" "DisplayIcon" "$\"{installed_icon}$\",0"' + "\n"
     return rf'''Unicode true
 !include "FileFunc.nsh"
+!include "MUI2.nsh"
+!include "Sections.nsh"
 Name "{name} {version}"
 {installer_icons}OutFile "{output}"
 InstallDir "$LOCALAPPDATA\Programs\{package_id}"
 InstallDirRegKey HKCU "{registration}" "InstallLocation"
 RequestExecutionLevel user
-Page directory
-Page instfiles
-UninstPage uninstConfirm
-UninstPage instfiles
 SetCompressor /SOLID lzma
 Var PreviousPayload
 Var UpdateFrom
+Var OldStartTarget
+Var OldDesktopTarget
+Var StartTarget
+Var DesktopTarget
 
-Section
+!insertmacro MUI_PAGE_WELCOME
+!define MUI_COMPONENTSPAGE_NODESC
+!insertmacro MUI_PAGE_COMPONENTS
+!insertmacro MUI_PAGE_DIRECTORY
+!insertmacro MUI_PAGE_INSTFILES
+!define MUI_FINISHPAGE_RUN
+!define MUI_FINISHPAGE_RUN_TEXT "Launch {name}"
+!define MUI_FINISHPAGE_RUN_FUNCTION LaunchApp
+!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipUpdaterFinish
+!insertmacro MUI_PAGE_FINISH
+!insertmacro MUI_UNPAGE_CONFIRM
+!insertmacro MUI_UNPAGE_INSTFILES
+!insertmacro MUI_LANGUAGE "English"
+
+Section "Start menu shortcut" StartMenu
+SectionEnd
+Section /o "Desktop shortcut" Desktop
+SectionEnd
+
+Function .onInit
+  ReadRegDWORD $0 HKCU "{registration}" "StartMenuShortcut"
+  StrCmp $0 "0" 0 +2
+  SectionSetFlags ${{StartMenu}} 0
+  ReadRegDWORD $0 HKCU "{registration}" "DesktopShortcut"
+  StrCmp $0 "1" 0 +2
+  SectionSetFlags ${{Desktop}} ${{SF_SELECTED}}
+FunctionEnd
+
+Function LaunchApp
+  SetOutPath "$INSTDIR"
+  Exec '"$INSTDIR\{payload}\runtime\pythonw.exe" -I -B "$INSTDIR\{payload}\launch.py"'
+FunctionEnd
+
+Function SkipUpdaterFinish
+  StrCmp $UpdateFrom "" +2
+  Abort
+FunctionEnd
+
+; Older installations only recorded the choice. Infer their last target once.
+!macro ReadTarget preference legacyDefault target
+  ReadRegStr ${{target}} HKCU "{registration}" "${{preference}}Target"
+  ${{If}} ${{target}} == ""
+    StrCpy ${{target}} "-"
+    ${{If}} $PreviousPayload != ""
+      ReadRegDWORD $0 HKCU "{registration}" "${{preference}}"
+      ${{If}} ${{Errors}}
+        StrCpy $0 ${{legacyDefault}}
+      ${{EndIf}}
+      ${{If}} $0 = 1
+        StrCpy ${{target}} $PreviousPayload
+      ${{EndIf}}
+    ${{EndIf}}
+  ${{EndIf}}
+  ClearErrors
+!macroend
+
+!macro ApplyShortcut section preference folder oldTarget currentTarget
+  StrCpy ${{currentTarget}} ${{oldTarget}}
+  SectionGetFlags ${{section}} $0
+  IntOp $0 $0 & ${{SF_SELECTED}}
+  WriteRegDWORD HKCU "{registration}" "${{preference}}" $0
+  ClearErrors
+  ${{If}} $0 = 1
+    CreateShortCut "${{folder}}\{package_id}.lnk" "$INSTDIR\{payload}\runtime\pythonw.exe" '-I -B "$INSTDIR\{payload}\launch.py"'{shortcut_icon}
+    ${{IfNot}} ${{Errors}}
+      StrCpy ${{currentTarget}} "$INSTDIR\{payload}"
+    ${{EndIf}}
+  ${{ElseIf}} ${{oldTarget}} != "-"
+    ; ERROR_FILE_NOT_FOUND is success. An unavailable redirected folder is retryable.
+    System::Call 'kernel32::DeleteFileW(w "${{folder}}\{package_id}.lnk") i .r1 ?e'
+    Pop $2
+    ${{If}} $1 = 1
+    ${{OrIf}} $2 = 2
+      StrCpy ${{currentTarget}} "-"
+    ${{Else}}
+      SetErrors
+    ${{EndIf}}
+  ${{EndIf}}
+  ${{If}} ${{Errors}}
+    DetailPrint "Could not update ${{folder}}\{package_id}.lnk. Run the installer again to retry."
+  ${{EndIf}}
+  WriteRegStr HKCU "{registration}" "${{preference}}Target" ${{currentTarget}}
+  ClearErrors
+!macroend
+
+; Only delete a verified sibling payload after all managed links have moved off it.
+!macro DefineCleanup prefix
+Function ${{prefix}}CleanupPayload
+  Pop $2
+  StrCmp $2 "-" finished
+  StrCmp $2 "$INSTDIR\{payload}" finished
+  StrCmp $2 $StartTarget finished
+  StrCmp $2 $DesktopTarget finished
+  ${{GetParent}} "$2" $0
+  StrCmp $0 "$INSTDIR" 0 finished
+  ${{GetFileName}} "$2" $0
+  StrCpy $1 $0 8
+  StrCmp $1 "payload-" 0 finished
+  StrLen $1 $0
+  StrCmp $1 24 0 finished
+  IfFileExists "$2\manifest.json" 0 finished
+  RMDir /r /REBOOTOK "$2"
+finished:
+FunctionEnd
+!macroend
+!insertmacro DefineCleanup ""
+!insertmacro DefineCleanup "un."
+
+Section "Application files"
+  SectionIn RO
   ${{GetParameters}} $0
   ${{GetOptions}} "$0" "/SERPENS-FROM=" $UpdateFrom
   IfErrors lock_install
@@ -98,12 +209,14 @@ verify_active:
   ClearErrors
   ExecWait '"$INSTDIR\{payload}\runtime\python.exe" -I -B "$INSTDIR\{payload}\launch.py" --ensure-runtime' $0
   IfErrors active_unavailable
-  StrCmp $0 "0" done
+  StrCmp $0 "0" runtime_ready
 active_unavailable:
   MessageBox MB_OK|MB_ICONSTOP "The active installation could not access or install the WebView2 Evergreen Runtime." /SD IDOK
   SetErrorLevel 2
   Abort
 runtime_ready:
+  !insertmacro ReadTarget "StartMenuShortcut" 1 $OldStartTarget
+  !insertmacro ReadTarget "DesktopShortcut" 0 $OldDesktopTarget
   SetOutPath "$INSTDIR"
   ClearErrors
   WriteUninstaller "$INSTDIR\Uninstall.exe"
@@ -113,19 +226,16 @@ runtime_ready:
   WriteRegStr HKCU "{registration}" "DisplayVersion" "{version}"
   WriteRegStr HKCU "{registration}" "InstallLocation" "$INSTDIR"
   IfErrors publication_failed
-{display_icon}  CreateShortCut "$SMPROGRAMS\{package_id}.lnk" "$INSTDIR\{payload}\runtime\pythonw.exe" '-I -B "$INSTDIR\{payload}\launch.py"'{shortcut_icon}
+{display_icon}  WriteRegStr HKCU "{registration}" "BundleDirectory" "$INSTDIR\{payload}"
   IfErrors publication_failed
-  WriteRegStr HKCU "{registration}" "BundleDirectory" "$INSTDIR\{payload}"
-  IfErrors publication_failed
-  ${{GetParent}} "$PreviousPayload" $0
-  StrCmp $0 "$INSTDIR" 0 done
-  ${{GetFileName}} "$PreviousPayload" $0
-  StrCpy $1 $0 8
-  StrCmp $1 "payload-" 0 done
-  StrLen $1 $0
-  StrCmp $1 24 0 done
-  IfFileExists "$PreviousPayload\manifest.json" 0 done
-  RMDir /r /REBOOTOK "$PreviousPayload"
+  !insertmacro ApplyShortcut ${{StartMenu}} "StartMenuShortcut" "$SMPROGRAMS" $OldStartTarget $StartTarget
+  !insertmacro ApplyShortcut ${{Desktop}} "DesktopShortcut" "$DESKTOP" $OldDesktopTarget $DesktopTarget
+  Push $PreviousPayload
+  Call CleanupPayload
+  Push $OldStartTarget
+  Call CleanupPayload
+  Push $OldDesktopTarget
+  Call CleanupPayload
   Goto done
 publication_failed:
   MessageBox MB_OK|MB_ICONSTOP "Serpens could not register the installation." /SD IDOK
@@ -136,15 +246,24 @@ update_failed:
   Abort
 done:
   StrCmp $UpdateFrom "" finished
-  SetOutPath "$INSTDIR"
-  Exec '"$INSTDIR\{payload}\runtime\pythonw.exe" -I -B "$INSTDIR\{payload}\launch.py"'
+  Call LaunchApp
 finished:
 SectionEnd
 
 Section "Uninstall"
   ReadRegStr $0 HKCU "{registration}" "InstallLocation"
   StrCmp $0 "$INSTDIR" 0 remove_local
+  ReadRegStr $PreviousPayload HKCU "{registration}" "BundleDirectory"
+  !insertmacro ReadTarget "StartMenuShortcut" 1 $OldStartTarget
+  !insertmacro ReadTarget "DesktopShortcut" 0 $OldDesktopTarget
+  StrCmp $OldStartTarget "-" +2
   Delete "$SMPROGRAMS\{package_id}.lnk"
+  StrCmp $OldDesktopTarget "-" +2
+  Delete "$DESKTOP\{package_id}.lnk"
+  Push $OldStartTarget
+  Call un.CleanupPayload
+  Push $OldDesktopTarget
+  Call un.CleanupPayload
   DeleteRegKey HKCU "{registration}"
 remove_local:
   RMDir /r /REBOOTOK "$INSTDIR\{payload}"

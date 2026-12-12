@@ -1,0 +1,63 @@
+# Serpens
+
+[简体中文](README.md)
+
+<img src="src/serpens/templates/desktop/sdk/serpens.png" alt="Serpens icon" width="88" align="right">
+
+A Python desktop framework for Windows and Ubuntu with native WebViews, Vue and React starters, scoped IPC, and self-contained installers.
+
+## Features
+
+- **System WebViews** use WebView2 on Windows 11 x64 and WebKitGTK on Ubuntu 24.04 x86_64. Ubuntu supports Wayland and X11.
+- **Scoped IPC** exposes Python commands and events through Brownfield or Isolation. Capabilities define which windows can invoke each operation and which scopes they can use.
+- **Python plugins** extend an application from its uv environment. Selected commands can run in a separate Python worker process.
+- **Desktop integration** includes application icons, startup pages, platform directory lookup, and optional minimize-to-tray behavior.
+- **Application packaging** bundles a private Python runtime in Windows installers and Ubuntu deb packages. An optional updater supports signed releases from GitHub or a self-hosted HTTPS server.
+
+## Quick start
+
+Install uv and Python 3.11 or later. Vue and React projects also need Node.js 24 and npm. Windows uses the installed Evergreen WebView2 Runtime or installs it automatically when needed. Ubuntu uses system Python with GI bindings. [Platform setup](docs/quickstart.md)
+
+Create a Vue project from the npm distribution. Use `react` for the React starter. The generator writes the project files, and `uv sync` creates the Python environment.
+
+```bash
+npm create serpens@latest my-app -- --template vue
+cd my-app
+npm install
+cd src-serpens
+# On Ubuntu, first run uv venv --python /usr/bin/python3 --system-site-packages
+uv sync
+cd ..
+npm run serpens dev
+```
+
+For an HTML and Python project, install the CLI from PyPI and select the `vanilla` starter.
+
+```bash
+uv tool install serpens-desktop
+serpens init my-app --template vanilla
+cd my-app/src-serpens
+# On Ubuntu, first run uv venv --python /usr/bin/python3 --system-site-packages
+uv sync
+uv run --no-sync serpens dev
+```
+
+Vue and React keep their Vite starter files in `src/`. The Python app, window configuration, capabilities, and desktop SDK live in `src-serpens/`. Edit `app.py` to register commands and `capabilities.toml` to authorize calls from the frontend. [Application layout and commands](docs/development.md)
+
+## Build an application
+
+Run `npm run serpens build` from a Vue or React project root. For the HTML starter, run `uv run --no-sync serpens build` from `src-serpens/`. Use NSIS on Windows and `dpkg-deb` on Ubuntu. The Windows wizard lets users choose desktop and Start menu shortcuts and launch the app after setup. [Build and installation guide](docs/release.md)
+
+Use the local artifact workflow to test a development build of the framework. [Build wheels and npm archives](docs/release.md#用本地产物验证安装入口)
+
+## Documentation
+
+| Topic | Guide |
+| --- | --- |
+| Application development | [Templates, configuration, commands and events](docs/development.md) |
+| IPC and capabilities | [Brownfield, Isolation and permissions](docs/ipc-security.md) |
+| Desktop paths | [Windows and Ubuntu directory APIs](docs/paths.md) |
+| System tray | [Enable minimize-to-tray and check desktop requirements](docs/development.md#最小化到托盘) |
+| Plugins and workers | [Extension development](docs/plugins.md) |
+| Application updates | [Signing and serving updates](docs/updater.md) |
+| Contributing | [Development environment, tests and pull requests](CONTRIBUTING.en.md) |

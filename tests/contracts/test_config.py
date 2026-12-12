@@ -13,10 +13,24 @@ def test_project_loads_default_windows_and_rejects_escaping_paths(tmp_path: Path
     assert config.title is None
     assert config.window_title("main") == "Serpens · main"
     assert config.windows_icon is None and config.linux_icon is None
+    assert config.minimize_to_tray is False
     (tmp_path / "serpens.toml").write_text(
         '[security.ipc]\nmode = "isolation"\nisolation_dir = "../elsewhere"\n', encoding="utf-8"
     )
     with pytest.raises(ValueError, match="isolation_dir"):
+        ProjectConfig.load(tmp_path)
+
+
+@pytest.mark.parametrize(("value", "expected"), [("true", True), ("false", False)])
+def test_windows_minimize_to_tray_config(tmp_path, value, expected):
+    (tmp_path / "serpens.toml").write_text(f"[app]\nminimize_to_tray = {value}\n", encoding="utf-8")
+    assert ProjectConfig.load(tmp_path).minimize_to_tray is expected
+
+
+@pytest.mark.parametrize("value", ["1", '"true"', "[]"])
+def test_minimize_to_tray_requires_a_boolean(tmp_path, value):
+    (tmp_path / "serpens.toml").write_text(f"[app]\nminimize_to_tray = {value}\n", encoding="utf-8")
+    with pytest.raises(ValueError, match=r"app\.minimize_to_tray"):
         ProjectConfig.load(tmp_path)
 
 

@@ -16,6 +16,8 @@ from serpens.ipc.authority import Authority, Peer
 from serpens.ipc.protocol import Session
 from serpens.runtime import Runtime
 
+from .linux_tray import StatusNotifierItem
+
 
 SCHEME = "serpens"
 APP_HOST = "app.serpens.invalid"
@@ -248,6 +250,8 @@ class Window:
         self.committed = False
         self.closed = False
         self.events = []
+        self.tray = None
+        self.minimize_button = None
         self.manager = app.WebKit.UserContentManager.new()
         self.listen(self.manager, "script-message-with-reply-received::serpens", self.receive, True)
         if not self.manager.register_script_message_handler_with_reply("serpens", HOST_WORLD):
@@ -275,6 +279,8 @@ class Window:
         self.listen(self.view, "context-menu", lambda *_: True, True)
         self.widget = app.Gtk.Window(title=app.config.window_title(label), default_width=640, default_height=480)
         self.widget.set_child(self.view)
+        if app.config.minimize_to_tray and label == app.config.windows[0]:
+            self.add_tray_minimize_button()
         if app.actual_desktop == "wayland" and app.config.linux_icon is not None:
             self.listen(self.widget, "map", self.set_wayland_application_id)
         elif app.window_icon is not None:
@@ -299,6 +305,48 @@ class Window:
         if self.app.visible:
             self.widget.present()
         self.view.load_uri(APP_URL)
+
+    def add_tray_minimize_button(self):
+        header = self.app.Gtk.HeaderBar.new()
+        layout = self.widget.get_settings().get_property("gtk-decoration-layout") or ":minimize,maximize,close"
+        left, _, right = layout.partition(":")
+        left, right = ([item.strip() for item in part.split(",") if item.strip()] for part in (left, right))
+        header.set_decoration_layout(":".join(
+            ",".join(item for item in side if item != "minimize") for side in (left, right)
+        ))
+        self.minimize_button = self.app.Gtk.Button.new_from_icon_name("window-minimize-symbolic")
+        self.minimize_button.set_tooltip_text("Minimize")
+        pack = header.pack_start if "minimize" in left else header.pack_end
+        pack(self.minimize_button)
+        self.listen(self.minimize_button, "clicked", self.minimize_to_tray)
+        self.widget.set_titlebar(header)
+
+    def minimize_to_tray(self, *_):
+        if self.closed or self.tray is not None:
+            return
+        config = self.app.config
+        self.tray = StatusNotifierItem(
+            self.app.Gio, self.app.GLib, config.package_id, self.widget.get_title(), config.linux_icon,
+            hide=self.widget.hide, unavailable=self.tray_unavailable, restore=self.restore_from_tray,
+            quit=self.app.handle.quit,
+        )
+        self.tray.start()
+
+    def close_tray(self):
+        if self.tray is not None:
+            tray, self.tray = self.tray, None
+            tray.close()
+
+    def restore_from_tray(self):
+        self.close_tray()
+        self.widget.present()
+
+    def tray_unavailable(self, was_hidden):
+        self.tray = None
+        if was_hidden:
+            self.widget.present()
+        else:
+            self.widget.minimize()
 
     def set_x11_icon(self, widget):
         widget.get_surface().set_icon_list([self.app.window_icon])
@@ -534,6 +582,7 @@ class Window:
         if self.closed:
             return True
         self.closed = True
+        self.close_tray()
         self.revoke_session()
         for source, handler in reversed(self.events):
             source.disconnect(handler)

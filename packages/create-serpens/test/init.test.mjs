@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import test from "node:test";
 import { generatorArguments } from "../src/arguments.mjs";
 
+const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+
 test("delegates template creation to the pinned Python distribution", () => {
   assert.deepEqual(generatorArguments(["my-app", "--template", "react"], {}), [
-    "tool", "run", "--from", "serpens-desktop==0.1.0", "serpens", "init", "my-app", "--template", "react",
+    "tool", "run", "--from", `serpens-desktop==${version}`, "serpens", "init", "my-app", "--template", "react",
   ]);
 });
 

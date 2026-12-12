@@ -45,6 +45,7 @@ class ProjectConfig:
     title: str | None = None
     windows_icon: Path | None = None
     linux_icon: Path | None = None
+    minimize_to_tray: bool = False
 
     def window_title(self, label: str) -> str:
         return self.title or f"Serpens · {label}"
@@ -93,6 +94,9 @@ class ProjectConfig:
         icons = app.get("icon", {})
         if not isinstance(icons, dict) or icons.keys() - {"windows", "linux"}:
             raise ValueError("app.icon must be a table with windows or linux paths")
+        minimize_to_tray = app.get("minimize_to_tray", False)
+        if not isinstance(minimize_to_tray, bool):
+            raise ValueError("app.minimize_to_tray must be a boolean")
         configured = []
         process_commands = []
         for plugin_id, spec in data.get("plugins", {}).items():
@@ -119,4 +123,5 @@ class ProjectConfig:
             entry, tuple(configured), tuple(process_commands), package_id, version, verify,
             title=title, windows_icon=_icon(root, icons, "windows", ".ico"),
             linux_icon=_icon(root, icons, "linux", ".png"),
+            minimize_to_tray=minimize_to_tray,
         )

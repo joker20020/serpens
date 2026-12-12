@@ -1,5 +1,7 @@
 # Serpens
 
+[English](README.en.md)
+
 <img src="src/serpens/templates/desktop/sdk/serpens.png" alt="Serpens 图标" width="88" align="right">
 
 使用 Web 技术和 Python 构建桌面应用。
@@ -56,4 +58,4 @@ Vue 和 React 的前端源码在 `src/`。Python 应用、权限、图标和启�
 
 ## 参与开发
 
-欢迎提交问题、修复、功能和文档改进。贡献指南包含开发环境、源码目录、验证命令和 Pull Request 流程。[贡献指南](CONTRIBUTING.md)
+欢迎提交问题、修复、功能和文档改进。贡献指南包含开发环境、源码目录、验证命令和 Pull Request 流程。[贡献指南](CONTRIBUTING.md) · [Contributing in English](CONTRIBUTING.en.md)

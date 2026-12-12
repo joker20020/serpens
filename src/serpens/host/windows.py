@@ -232,7 +232,9 @@ class Window:
         self.position = None
         self.closed = False
         self.controller_aborted = False
-        self.hwnd = create_window(app.config.window_title(label))
+        self.tray = None
+        title = app.config.window_title(label)
+        self.hwnd = create_window(title)
         c.set_last_error(0)
         previous = set_window_data(self.hwnd, GWLP_USERDATA, id(self))
         if previous == 0 and c.get_last_error():
@@ -241,6 +243,11 @@ class Window:
             raise error
         set_window_icons(self.hwnd, app.window_icons)
         if app.visible:
+            if app.config.minimize_to_tray and label == app.config.windows[0]:
+                from .win32_tray import TrayWindow
+
+                icon = app.window_icons[0] if app.window_icons else None
+                self.tray = TrayWindow(self.hwnd, title, icon, app.handle.quit)
             show_window(self.hwnd, 5)  # SW_SHOW
 
     @property
@@ -577,6 +584,8 @@ class Window:
         if self.closed:
             return
         self.closed = True
+        if self.tray is not None:
+            self.tray.close()
         self.revoke_session()
         self.bound_frame_session = None
         try:

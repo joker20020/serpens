@@ -1,5 +1,7 @@
 # 贡献指南
 
+[English](CONTRIBUTING.en.md)
+
 欢迎提交问题、修复、功能和文档改进。如果你想用 Serpens 开发自己的应用，可以先按分发版 Quickstart 创建项目。[分发版 Quickstart](docs/quickstart.md)
 
 ## 报告问题与提出改进
