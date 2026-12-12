@@ -2,6 +2,17 @@
 
 Serpens 使用系统 WebView 渲染界面，由 Python 核心管理原生窗口、通信和权限。Windows 11 x64 使用 WebView2。Ubuntu 24.04 x86_64 使用 GTK 4 和 WebKitGTK 6.0，Wayland 与 X11 由原生验收任务分别验证。
 
+## 文档
+
+| 要完成的工作 | 对应文档 |
+| --- | --- |
+| 理解进程模型、平台适配和首版设计取舍 | [架构设计](docs/architecture.md) |
+| 创建窗口、编写命令、使用事件和异步资源 | [应用开发与配置](docs/development.md) |
+| 选择 Brownfield 或 Isolation，配置窗口能力和作用域 | [IPC 与权限边界](docs/ipc-security.md) |
+| 编写 wheel 插件，启用可选工作进程 | [插件与 worker](docs/plugins.md) |
+| 构建安装包、复跑平台回归、查阅验收结果 | [发行与验收](docs/release.md) |
+| 对照阶段 0 至 6 的目标、验收标准和实际进度 | [分阶段实施计划](docs/implementation-plan.md) |
+
 ## 开发与诊断
 
 从源码仓库创建默认模板。模板先提供一个启用本地笔记命令的窗口，IPC 默认使用 Brownfield。应用的开发、调试和构建均使用模板目录内的 `.venv`。将应用需要的依赖通过 `uv add` 安装到这个环境后，提交生成的 `uv.lock`。
@@ -15,7 +26,16 @@ uv add --no-editable $serpensSource
 uv run --locked python -m serpens dev
 ```
 
-在 Ubuntu 上，改用 `uv venv --python /usr/bin/python3 --system-site-packages`，并按下文准备 GTK 与 WebKitGTK。Windows 启动前需设置下文的 WebView2 Loader 路径。
+Windows 启动前需设置下文的 WebView2 Loader 路径。在 Ubuntu 上，先按[构建前准备](docs/release.md)安装 GTK 与 WebKitGTK，再从仓库根目录执行以下命令。
+
+```bash
+serpens_source="$PWD"
+uv run --locked python scripts/new-desktop.py ../my-notes
+cd ../my-notes
+uv venv --python /usr/bin/python3 --system-site-packages
+uv add --no-editable "$serpens_source"
+uv run --locked python -m serpens dev
+```
 
 ## 笔记插件示例
 

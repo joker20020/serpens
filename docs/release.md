@@ -1,0 +1,74 @@
+# 构建、安装与验收
+
+开发者在目标平台用 uv 准备环境，先用实际桌面验证应用，再从同一环境构建。框架复制基础 CPython、标准库、已安装的 Python 包和原生扩展，连同应用代码、前端资源及插件元数据生成暂存目录。`manifest.json` 记录文件 SHA256、解释器版本、发行包清单、有效权限、IPC 模式与系统依赖。内容哈希用于核对构建产物。
+
+## 构建前准备
+
+Windows 11 x64 需要 x64 WebView2Loader.dll、系统 WebView2 Evergreen Runtime 和 NSIS 编译器。用 `SERPENS_WEBVIEW2_LOADER` 和 `SERPENS_MAKENSIS` 指向构建机上的对应文件。Loader 随应用分发，目标机提供 WebView2 Runtime。
+
+Ubuntu 24.04 x86_64 使用系统 CPython 3.12 与发行版的 GI 绑定。以下命令从仓库根目录运行。
+
+```bash
+sudo apt-get install python3-gi gir1.2-gtk-4.0 gir1.2-webkit-6.0 dpkg
+uv venv --python /usr/bin/python3 --system-site-packages
+uv sync --locked --python /usr/bin/python3
+```
+
+对于笔记示例，按 [README](../README.md) 将 notes wheel 安装到该环境。要执行下面的安装包自检，还须在构建**之前**安装 NumPy，并在测试项目的 `[plugins.notes]` 启用 `process_commands = ["notes.read"]`。Ubuntu CI 使用 NumPy 2.2.6，Windows 本次验收使用 2.3.5。普通应用按自己的依赖清单构建。
+
+```text
+uv run --locked python -m serpens doctor --project examples/notes
+uv run --locked python -m serpens build --project examples/notes --mode brownfield --format bundle
+```
+
+若 doctor 的 `uncollected` 列出外部 editable 包或指向环境外的 .pth，应在当前环境安装可分发的 wheel 并复测。构建时优先使用单独的应用目录，构建器会复制该目录的内容。开发者应检查暂存包的文件清单，尤其是自带的数据文件。
+
+## 产物与升级
+
+| 格式 | 如何构建和运行 |
+| --- | --- |
+| bundle | 生成可搬移目录，默认在 `.artifacts/dist/`。Windows 用包内 `runtime/python.exe -I -B launch.py --doctor` 查看诊断 |
+| installer | 在 Windows 将 `--format` 设为 `installer`。每用户安装，开始菜单启动包内 Python。用相同应用 ID 和递增的三段版本构建升级包 |
+| deb | 在 Ubuntu 将 `--format` 设为 `deb`。用 `sudo apt install ./文件名.deb` 安装。桌面入口或 `/usr/bin/<app.id>` 启动 `/opt/<app.id>` 下的私有解释器 |
+
+对每个平台分别以 `--mode brownfield` 和 `--mode isolation` 构建。可用 `--output` 指定产物目录。安装后用户数据默认在 Windows 的 `%LOCALAPPDATA%/<app.id>/desktop` 或 Ubuntu 的 `$XDG_DATA_HOME/<app.id>/desktop`（默认以 `~/.local/share` 为根）。安装版支持 `--doctor`，配置了 `app.verify` 的应用还能运行 `--verify --report 文件名`。这两个参数组合在笔记示例中会输出权限判定、插件、worker、NumPy 及清单哈希。
+
+## 重跑验收
+
+**Windows。** 从仓库根目录按 README 的 Windows 验收命令运行契约测试和两组 WebView2 回归。准备两个版本的同模式笔记安装器后，用独立的测试账户运行以下驱动。此驱动需要该账户尚未安装 Serpens Notes，以便验证安装注册和卸载清理。
+
+```powershell
+./scripts/verify-windows-install.ps1 -Mode brownfield `
+  -Installer .artifacts/dist/serpens-notes-0.1.0-brownfield-setup.exe `
+  -UpgradeInstaller .artifacts/dist/serpens-notes-0.1.1-brownfield-setup.exe
+```
+
+将模式和两个包名同时改为 isolation 可复验另一组。驱动在含空格和中文的路径安装，清除开发 Python 的搜索路径与外部 Loader 配置，验证失败重装保护、升级保留用户数据以及卸载后的文件、快捷方式和注册表清理。[Windows 验收驱动](../scripts/verify-windows-install.ps1)
+
+**Ubuntu。** 准备 `dbus-daemon weston xvfb xauth` 后，在同一开发环境运行以下命令。驱动分别使用 Weston 的 Wayland 会话和 Xvfb 的 X11 会话，检查 GTK 实际打开的显示后端。Bubblewrap 被 AppArmor 拒绝时，按 README 的发行版配置步骤准备环境。
+
+```bash
+for desktop in wayland x11; do
+  for mode in brownfield isolation; do
+    bash .github/scripts/run-ubuntu-desktop.sh "$desktop" \
+      .venv/bin/python -m pytest tests/e2e -q --desktop="$desktop" --ipc-mode="$mode" \
+      --acceptance-report=".artifacts/$desktop-$mode.jsonl" || exit 1
+  done
+done
+```
+
+GitHub Actions 在单独的构建任务中生成两个版本的 deb，然后在全新 runner 安装。Wayland 和 X11 使用对应模式的同一份包。安装和升级后的启动检查在独立网络命名空间内执行，并验证用户数据标记、私有解释器路径与实际 WebKitGTK 后端。[Ubuntu 工作流](../.github/workflows/ubuntu-acceptance.yml)
+
+## 已验证的基线
+
+下表对应提交 `d4bb199`。通过数按实际执行的用例统计。Brownfield 跳过四个 Isolation 专属用例，Ubuntu 另跳过一个 Win32 专属用例。
+
+| 环境 | Brownfield 原生用例 | Isolation 原生用例 | 安装版 |
+| --- | ---: | ---: | --- |
+| Windows 11 x64 / WebView2 | 15 | 19 | 两种模式在开发机通过安装、升级、权限检查和卸载 |
+| Ubuntu 24.04 / Wayland | 14 | 18 | 两种模式通过离线启动与升级 |
+| Ubuntu 24.04 / X11 | 14 | 18 | 两种模式通过离线启动与升级 |
+
+Ubuntu 的九个任务全部通过，运行页面提供原生 JSONL 报告、deb 及安装验证工件。[Ubuntu 验收记录](https://github.com/joker20020/serpens/actions/runs/48874812353)
+
+**待验收项**为独立、干净的 Windows 11 x64 系统断网启动。复验时应在装有系统 WebView2 Runtime 的测试机上仅提供安装器、升级包和验收驱动，断开网络后运行两种模式，保留安装器哈希和安装、升级报告。Windows 开发机已验证的结果见上表。
