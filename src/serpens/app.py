@@ -9,7 +9,17 @@ from queue import Empty, Full, Queue
 from threading import Lock
 
 from serpens.ipc.protocol import Command, Topic
+from serpens.paths import AppPaths
 from serpens.worker import WorkerEntry
+
+
+_PATH_COMMAND = "serpens.path.resolve"
+_PATH_PERMISSION = "serpens:path-resolve"
+
+
+def _check_registration_permission(permission: str) -> None:
+    if permission == _PATH_PERMISSION:
+        raise ValueError(f"{_PATH_PERMISSION} is reserved for Serpens directory queries")
 
 
 class App:
@@ -17,9 +27,39 @@ class App:
         self.commands: dict[str, Command] = {}
         self.topics: dict[str, Topic] = {}
         self.state: dict = {}
+        self._paths: AppPaths | None = None
+
+    @property
+    def paths(self) -> AppPaths:
+        if self._paths is None:
+            raise RuntimeError("App.paths is available after project loading. Use AppPaths(app_id) during setup.")
+        return self._paths
+
+    def _bind_paths(self, app_id: str) -> None:
+        if self._paths is not None:
+            if self._paths.app_id != app_id:
+                raise ValueError("The app already has paths for a different app.id")
+            return
+
+        if _PATH_COMMAND in self.commands:
+            raise ValueError(f"Duplicate command {_PATH_COMMAND}")
+        for item in (*self.commands.values(), *self.topics.values()):
+            _check_registration_permission(item.permission)
+        paths = AppPaths(app_id)
+
+        def resolve_directory(*, directory: str) -> str | None:
+            try:
+                return str(paths.resolve(directory))
+            except FileNotFoundError:
+                return None
+
+        self.commands[_PATH_COMMAND] = Command(_PATH_PERMISSION, "directory", {"directory": str}, resolve_directory)
+        self._paths = paths
 
     def command(self, name: str, *, permission: str, scope: str, params: Mapping[str, type],
                 with_context: bool = False):
+        _check_registration_permission(permission)
+
         def register(handler):
             if name in self.commands:
                 raise ValueError(f"Duplicate command {name}")
@@ -28,12 +68,14 @@ class App:
         return register
 
     def event(self, name: str, *, permission: str, scope: str):
+        _check_registration_permission(permission)
         if name in self.topics:
             raise ValueError(f"Duplicate event {name}")
         self.topics[name] = Topic(permission, scope)
 
     def process_command(self, name: str, *, permission: str, scope: str, params: Mapping[str, type],
                         entry: str, root: Path) -> None:
+        _check_registration_permission(permission)
         if name in self.commands:
             raise ValueError(f"Duplicate command {name}")
         worker = WorkerEntry.from_project(entry, root)

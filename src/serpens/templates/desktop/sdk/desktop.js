@@ -1,10 +1,21 @@
 import { Bridge } from "./bridge.js";
 
 const bridge = new Bridge();
+const resolveDirectory = (directory) => bridge.invoke("serpens.path.resolve", { directory });
 Object.defineProperty(window, "serpens", {
   value: Object.freeze({
     invoke: bridge.invoke.bind(bridge),
     listen: bridge.listen.bind(bridge),
+    path: Object.freeze({
+      appDataDir: () => resolveDirectory("app-data"),
+      appConfigDir: () => resolveDirectory("app-config"),
+      appCacheDir: () => resolveDirectory("app-cache"),
+      desktopDir: () => resolveDirectory("desktop"),
+      documentDir: () => resolveDirectory("documents"),
+      downloadDir: () => resolveDirectory("downloads"),
+      audioDir: () => resolveDirectory("music"),
+      videoDir: () => resolveDirectory("videos"),
+    }),
   }),
 });
 

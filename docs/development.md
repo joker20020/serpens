@@ -135,6 +135,8 @@ console.log(result.message); // Hello, Serpens!
 
 两种 IPC 模式共用这一接口。页面可以并发等待命令，传入 `{ signal: controller.signal }` 可以取消等待。事件订阅使用 `window.serpens.listen`，还需要独立的事件权限。[IPC 与权限](ipc-security.md) · [桥实现示例](../examples/notes/sdk/bridge.js)
 
+Python 可用 `AppPaths` 查询应用数据、配置、缓存和个人目录。前端可经 `window.serpens.path` 或 `invoke()` 查询已获授权的目录。[跨平台应用目录](paths.md)
+
 ## 后台任务和资源
 
 协程在后台 asyncio 循环工作，同步函数进入线程池。长时间同步命令可在注册时指定 `with_context=True`，接收关键字参数 `context`，在工作单元之间调用 `context.check_cancelled()`。协程用 `finally` 释放资源。进程命令适合需要强制中止或隔离原生库崩溃的工作。

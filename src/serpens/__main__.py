@@ -33,6 +33,7 @@ def load_app(config: ProjectConfig) -> App:
     app = _import_callable(config.entry)()
     if not isinstance(app, App):
         raise TypeError("app.entry must create a Serpens App")
+    app._bind_paths(config.package_id)
     return app
 
 
