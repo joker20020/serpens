@@ -2,6 +2,7 @@
 
 import ctypes as c
 from ctypes import wintypes as w
+from functools import cache
 import uuid
 
 
@@ -12,6 +13,7 @@ PTR = c.POINTER
 TOKEN = c.c_int64
 WIN = c.WINFUNCTYPE
 user = c.WinDLL("user32", use_last_error=True)
+kernel = c.WinDLL("kernel32", use_last_error=True)
 ole = c.OleDLL("ole32")
 
 
@@ -22,10 +24,22 @@ def api(lib, name, result, *args):
     return function
 
 
-create_window = api(
+class WindowClass(c.Structure):
+    _fields_ = [
+        ("style", w.UINT), ("procedure", P), ("class_extra", c.c_int), ("window_extra", c.c_int),
+        ("instance", w.HINSTANCE), ("icon", w.HICON), ("cursor", w.HANDLE),
+        ("background", w.HBRUSH), ("menu_name", W), ("class_name", W),
+    ]
+
+
+_create_window = api(
     user, "CreateWindowExW", w.HWND, w.DWORD, W, W, w.DWORD,
     c.c_int, c.c_int, c.c_int, c.c_int, w.HWND, w.HMENU, w.HINSTANCE, P,
 )
+register_class = api(user, "RegisterClassW", w.WORD, PTR(WindowClass))
+default_window_proc = api(user, "DefWindowProcW", c.c_ssize_t, w.HWND, w.UINT, w.WPARAM, w.LPARAM)
+load_cursor = api(user, "LoadCursorW", w.HANDLE, w.HINSTANCE, P)
+module_handle = api(kernel, "GetModuleHandleW", w.HINSTANCE, W)
 destroy_window = api(user, "DestroyWindow", w.BOOL, w.HWND)
 is_window = api(user, "IsWindow", w.BOOL, w.HWND)
 show_window = api(user, "ShowWindow", w.BOOL, w.HWND, c.c_int)
@@ -40,6 +54,37 @@ dispatch_message = api(user, "DispatchMessageW", c.c_ssize_t, PTR(w.MSG))
 co_initialize = api(ole, "CoInitializeEx", HRESULT, P, w.DWORD)
 co_uninitialize = api(ole, "CoUninitialize", None)
 free = api(ole, "CoTaskMemFree", None, P)
+
+
+HOST_WINDOW_CLASS = "Serpens.WebView2.HostWindow"
+WS_OVERLAPPEDWINDOW = 0x00CF0000
+
+
+@cache
+def _register_host_window():
+    instance = module_handle(None)
+    if not instance:
+        raise c.WinError(c.get_last_error())
+    # A top-level host needs the standard caption and sizing behavior of DefWindowProc.
+    window_class = WindowClass(
+        style=0x0008,  # CS_DBLCLKS
+        procedure=c.cast(default_window_proc, P),
+        instance=instance,
+        cursor=load_cursor(None, 32512),  # IDC_ARROW
+        background=6,  # COLOR_WINDOW + 1
+        class_name=HOST_WINDOW_CLASS,
+    )
+    if not register_class(c.byref(window_class)):
+        error = c.get_last_error()
+        if error != 1410:  # ERROR_CLASS_ALREADY_EXISTS
+            raise c.WinError(error)
+    return instance
+
+
+def create_window(title):
+    instance = _register_host_window()
+    return _create_window(0, HOST_WINDOW_CLASS, title, WS_OVERLAPPEDWINDOW, 100, 100, 640, 480,
+                          None, None, instance, None)
 
 
 def check(status):

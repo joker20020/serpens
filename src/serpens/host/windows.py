@@ -210,10 +210,7 @@ class Window:
         self.bounds = None
         self.closed = False
         self.controller_aborted = False
-        self.hwnd = create_window(
-            0, "Static", f"Serpens · {label}", 0x00CF0000, 100, 100, 640, 480,
-            None, None, None, None,
-        )
+        self.hwnd = create_window(f"Serpens · {label}")
         if not self.hwnd:
             raise c.WinError(c.get_last_error())
         c.set_last_error(0)

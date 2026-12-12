@@ -135,6 +135,45 @@ def win32_title(window):
     return title.value
 
 
+def test_win32_caption_and_resize_border_accept_mouse_input(native_windows, tmp_path):
+    import ctypes as c
+    from ctypes import wintypes as w
+    from serpens.host.win32 import api, user
+
+    send = api(user, "SendMessageW", c.c_ssize_t, w.HWND, w.UINT, w.WPARAM, w.LPARAM)
+    post = api(user, "PostMessageW", w.BOOL, w.HWND, w.UINT, w.WPARAM, w.LPARAM)
+    get_rect = api(user, "GetWindowRect", w.BOOL, w.HWND, c.POINTER(w.RECT))
+    to_screen = api(user, "ClientToScreen", w.BOOL, w.HWND, c.POINTER(w.POINT))
+    is_minimized = api(user, "IsIconic", w.BOOL, w.HWND)
+    is_maximized = api(user, "IsZoomed", w.BOOL, w.HWND)
+    app = make_app(native_windows, EXAMPLE, tmp_path, native_windows.mode, visible=True)
+    with native_windows.running(app):
+        window = app.windows["main"]
+        bounds = w.RECT()
+        client = w.POINT()
+        assert get_rect(window.hwnd, c.byref(bounds))
+        assert to_screen(window.hwnd, c.byref(client))
+
+        def hit(x, y):
+            point = (x & 0xffff) | ((y & 0xffff) << 16)
+            return send(window.hwnd, 0x0084, 0, point)  # WM_NCHITTEST
+
+        title_y = (bounds.top + client.y) // 2
+        assert hit((bounds.left + bounds.right) // 2, title_y) == 2  # HTCAPTION
+        assert hit(bounds.right - 2, (bounds.top + bounds.bottom) // 2) == 11  # HTRIGHT
+        controls = {hit(x, title_y) for x in range(bounds.right - 200, bounds.right, 3)}
+        assert {8, 9, 20} <= controls  # HTMINBUTTON, HTMAXBUTTON, HTCLOSE
+
+        for command, condition, description in (
+            (0xF030, lambda: is_maximized(window.hwnd), "maximize"),
+            (0xF020, lambda: is_minimized(window.hwnd), "minimize"),
+            (0xF120, lambda: not is_minimized(window.hwnd), "restore"),
+            (0xF060, lambda: "main" not in app.windows, "close"),
+        ):
+            assert post(window.hwnd, 0x0112, command, 0)  # WM_SYSCOMMAND
+            app.wait(condition, description)
+
+
 def resize_and_close_win32(app, window):
     import ctypes as c
     from ctypes import wintypes as w
