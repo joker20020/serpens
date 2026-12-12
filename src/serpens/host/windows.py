@@ -21,8 +21,8 @@ from serpens.runtime import Runtime
 from .win32 import (
     Callback, HRESULT, P, PTR, TOKEN, W, add_ref, api, call, check, client_rect,
     co_initialize, co_uninitialize, create_window, destroy_icon, destroy_window, dispatch_message,
-    get_window_data, is_window, load_window_icons, output, peek_message, query, release, set_window_data,
-    set_window_icons, set_window_text, show_window, string, translate_message,
+    get_window_data, is_window, load_window_icons, output, peek_message, per_monitor_dpi, query, release,
+    set_window_data, set_window_icons, set_window_text, show_window, string, translate_message, window_rect,
 )
 
 
@@ -71,6 +71,15 @@ class WindowsApp:
         self.runtime = None
 
     def __enter__(self):
+        self._dpi_context = per_monitor_dpi()
+        self._dpi_context.__enter__()
+        try:
+            return self._start()
+        except BaseException:
+            self._dpi_context.__exit__(None, None, None)
+            raise
+
+    def _start(self):
         check(co_initialize(None, 2))  # COINIT_APARTMENTTHREADED
         try:
             if self.config.windows_icon is not None:
@@ -93,10 +102,16 @@ class WindowsApp:
             self.wait(lambda: all(window.ready for window in self.windows.values()), "document handshake")
             return self
         except BaseException as error:
-            self.__exit__(type(error), error, error.__traceback__)
+            self._close(type(error))
             raise
 
     def __exit__(self, exc_type, *_):
+        try:
+            self._close(exc_type)
+        finally:
+            self._dpi_context.__exit__(None, None, None)
+
+    def _close(self, exc_type):
         self.closing = True
         self.ui.close()
         errors = []
@@ -214,11 +229,10 @@ class Window:
         self.bound_frame_session = None
         self.events = []
         self.bounds = None
+        self.position = None
         self.closed = False
         self.controller_aborted = False
         self.hwnd = create_window(app.config.window_title(label))
-        if not self.hwnd:
-            raise c.WinError(c.get_last_error())
         c.set_last_error(0)
         previous = set_window_data(self.hwnd, GWLP_USERDATA, id(self))
         if previous == 0 and c.get_last_error():
@@ -299,6 +313,11 @@ class Window:
             if bounds != self.bounds:
                 call(self.controller, 6, (w.RECT,), rectangle)
                 self.bounds = bounds
+        if window_rect(self.hwnd, c.byref(rectangle)):
+            position = (rectangle.left, rectangle.top)
+            if self.position is not None and position != self.position:
+                call(self.controller, 23, ())  # NotifyParentWindowPositionChanged
+            self.position = position
 
     def handle(self, session_id):
         def set_title(title):

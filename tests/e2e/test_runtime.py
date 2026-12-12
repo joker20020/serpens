@@ -3,6 +3,8 @@ import asyncio
 import json
 import shutil
 
+import pytest
+
 from test_bridge import EXAMPLE, app, make_app
 
 
@@ -138,7 +140,7 @@ def win32_title(window):
 def test_win32_caption_and_resize_border_accept_mouse_input(native_windows, tmp_path):
     import ctypes as c
     from ctypes import wintypes as w
-    from serpens.host.win32 import api, user
+    from serpens.host.win32 import api, user, window_dpi
 
     send = api(user, "SendMessageW", c.c_ssize_t, w.HWND, w.UINT, w.WPARAM, w.LPARAM)
     post = api(user, "PostMessageW", w.BOOL, w.HWND, w.UINT, w.WPARAM, w.LPARAM)
@@ -153,6 +155,8 @@ def test_win32_caption_and_resize_border_accept_mouse_input(native_windows, tmp_
         client = w.POINT()
         assert get_rect(window.hwnd, c.byref(bounds))
         assert to_screen(window.hwnd, c.byref(client))
+        scale = window_dpi(window.hwnd) / 96
+        assert window.evaluate("devicePixelRatio") == pytest.approx(scale)
 
         def hit(x, y):
             point = (x & 0xffff) | ((y & 0xffff) << 16)
@@ -161,7 +165,7 @@ def test_win32_caption_and_resize_border_accept_mouse_input(native_windows, tmp_
         title_y = (bounds.top + client.y) // 2
         assert hit((bounds.left + bounds.right) // 2, title_y) == 2  # HTCAPTION
         assert hit(bounds.right - 2, (bounds.top + bounds.bottom) // 2) == 11  # HTRIGHT
-        controls = {hit(x, title_y) for x in range(bounds.right - 200, bounds.right, 3)}
+        controls = {hit(x, title_y) for x in range(bounds.right - round(200 * scale), bounds.right, 3)}
         assert {8, 9, 20} <= controls  # HTMINBUTTON, HTMAXBUTTON, HTCLOSE
 
         for command, condition, description in (

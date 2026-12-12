@@ -1,5 +1,6 @@
 """Small Win32 and IUnknown binding used by the WebView2 adapter."""
 
+from contextlib import contextmanager
 import ctypes as c
 from ctypes import wintypes as w
 from functools import cache
@@ -52,6 +53,10 @@ get_window_text = api(user, "GetWindowTextW", c.c_int, w.HWND, W, c.c_int)
 get_window_data = api(user, "GetWindowLongPtrW", c.c_ssize_t, w.HWND, c.c_int)
 set_window_data = api(user, "SetWindowLongPtrW", c.c_ssize_t, w.HWND, c.c_int, c.c_ssize_t)
 client_rect = api(user, "GetClientRect", w.BOOL, w.HWND, PTR(w.RECT))
+window_rect = api(user, "GetWindowRect", w.BOOL, w.HWND, PTR(w.RECT))
+set_window_pos = api(user, "SetWindowPos", w.BOOL, w.HWND, w.HWND, c.c_int, c.c_int, c.c_int, c.c_int, w.UINT)
+window_dpi = api(user, "GetDpiForWindow", w.UINT, w.HWND)
+set_thread_dpi = api(user, "SetThreadDpiAwarenessContext", P, P)
 peek_message = api(user, "PeekMessageW", w.BOOL, PTR(w.MSG), w.HWND, w.UINT, w.UINT, w.UINT)
 translate_message = api(user, "TranslateMessage", w.BOOL, PTR(w.MSG))
 dispatch_message = api(user, "DispatchMessageW", c.c_ssize_t, PTR(w.MSG))
@@ -62,6 +67,34 @@ free = api(ole, "CoTaskMemFree", None, P)
 
 HOST_WINDOW_CLASS = "Serpens.WebView2.HostWindow"
 WS_OVERLAPPEDWINDOW = 0x00CF0000
+WM_DPICHANGED = 0x02E0
+SWP_NOZORDER = 0x0004
+SWP_NOACTIVATE = 0x0010
+SWP_NOMOVE = 0x0002
+PER_MONITOR_AWARE_V2 = -4
+BASE_DPI = 96
+
+
+@contextmanager
+def per_monitor_dpi():
+    previous = set_thread_dpi(PER_MONITOR_AWARE_V2)
+    if not previous:
+        raise c.WinError(c.get_last_error())
+    try:
+        yield
+    finally:
+        set_thread_dpi(previous)
+
+
+@WIN(c.c_ssize_t, w.HWND, w.UINT, w.WPARAM, w.LPARAM)
+def _host_window_proc(hwnd, message, wparam, lparam):
+    if message == WM_DPICHANGED and lparam:
+        rectangle = c.cast(lparam, PTR(w.RECT)).contents
+        if set_window_pos(hwnd, None, rectangle.left, rectangle.top,
+                          rectangle.right - rectangle.left, rectangle.bottom - rectangle.top,
+                          SWP_NOZORDER | SWP_NOACTIVATE):
+            return 0
+    return default_window_proc(hwnd, message, wparam, lparam)
 
 
 @cache
@@ -72,7 +105,7 @@ def _register_host_window():
     # A top-level host needs the standard caption and sizing behavior of DefWindowProc.
     window_class = WindowClass(
         style=0x0008,  # CS_DBLCLKS
-        procedure=c.cast(default_window_proc, P),
+        procedure=c.cast(_host_window_proc, P),
         instance=instance,
         cursor=load_cursor(None, 32512),  # IDC_ARROW
         background=6,  # COLOR_WINDOW + 1
@@ -87,8 +120,20 @@ def _register_host_window():
 
 def create_window(title):
     instance = _register_host_window()
-    return _create_window(0, HOST_WINDOW_CLASS, title, WS_OVERLAPPEDWINDOW, 100, 100, 640, 480,
-                          None, None, instance, None)
+    with per_monitor_dpi():
+        hwnd = _create_window(0, HOST_WINDOW_CLASS, title, WS_OVERLAPPEDWINDOW, 100, 100, 640, 480,
+                              None, None, instance, None)
+        if not hwnd:
+            raise c.WinError(c.get_last_error())
+        dpi = window_dpi(hwnd)
+        if dpi and dpi != BASE_DPI and not set_window_pos(
+            hwnd, None, 0, 0, round(640 * dpi / BASE_DPI), round(480 * dpi / BASE_DPI),
+            SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+        ):
+            error = c.WinError(c.get_last_error())
+            destroy_window(hwnd)
+            raise error
+        return hwnd
 
 
 def load_window_icons(path):
