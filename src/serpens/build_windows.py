@@ -30,8 +30,29 @@ UninstPage uninstConfirm
 UninstPage instfiles
 SetCompressor /SOLID lzma
 Var PreviousPayload
+Var UpdateFrom
 
 Section
+  ${{GetParameters}} $0
+  ${{GetOptions}} "$0" "/SERPENS-FROM=" $UpdateFrom
+  IfErrors lock_install
+  ${{GetOptions}} "$0" "/SERPENS-PID=" $1
+  IfErrors update_failed
+  IntCmp $1 0 update_failed update_failed
+  System::Call 'kernel32::OpenProcess(i 0x00100000, i 0, i r1) p .r2 ?e'
+  Pop $3
+  StrCmp $2 "0" process_gone
+  System::Call 'kernel32::WaitForSingleObject(p r2, i 60000) i .r3'
+  System::Call 'kernel32::CloseHandle(p r2)'
+  StrCmp $3 "0" lock_install update_failed
+process_gone:
+  StrCmp $3 "87" lock_install update_failed
+lock_install:
+  System::Call 'kernel32::SetLastError(i 0)'
+  System::Call 'kernel32::CreateMutexW(p 0, i 0, w "Local\serpens-install-{package_id}") p .r2 ?e'
+  Pop $3
+  StrCmp $2 "0" update_failed
+  StrCmp $3 "183" update_failed
   ReadRegStr $0 HKCU "{registration}" "InstallLocation"
   StrCmp $0 "" install_here
   StrCmp $0 "$INSTDIR" install_here
@@ -40,6 +61,9 @@ Section
   Abort
 install_here:
   ReadRegStr $PreviousPayload HKCU "{registration}" "BundleDirectory"
+  StrCmp $UpdateFrom "" extract
+  StrCmp $PreviousPayload "$INSTDIR\$UpdateFrom" extract update_failed
+extract:
   StrCmp $PreviousPayload "$INSTDIR\{payload}" verify_active
   ClearErrors
   SetOutPath "$INSTDIR\{payload}"
@@ -98,7 +122,14 @@ publication_failed:
   MessageBox MB_OK|MB_ICONSTOP "Serpens could not register the installation." /SD IDOK
   SetErrorLevel 3
   Abort
+update_failed:
+  SetErrorLevel 5
+  Abort
 done:
+  StrCmp $UpdateFrom "" finished
+  SetOutPath "$INSTDIR"
+  Exec '"$INSTDIR\{payload}\runtime\pythonw.exe" -I -B "$INSTDIR\{payload}\launch.py"'
+finished:
 SectionEnd
 
 Section "Uninstall"

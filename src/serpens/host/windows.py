@@ -8,6 +8,7 @@ from ctypes import wintypes as w
 import json
 from pathlib import Path
 import secrets
+from threading import Event
 import time
 import uuid
 
@@ -52,7 +53,11 @@ class WindowsApp:
             windows=set(self.config.windows),
         )
         self.ui = UiQueue()
-        self.handle = AppHandle(lambda topic, payload: self.ui.submit(lambda: self.emit(topic, payload)))
+        self.quit_requested = Event()
+        self.handle = AppHandle(
+            lambda topic, payload: self.ui.submit(lambda: self.emit(topic, payload)),
+            self.quit_requested.set,
+        )
         self.visible = visible
         self.windows = {}
         self.trace = [] if trace_limit is None else deque(maxlen=trace_limit)
@@ -162,7 +167,7 @@ class WindowsApp:
             time.sleep(0.005)
 
     def serve(self):
-        self.wait(lambda: not self.windows, "last window to close", timeout=None)
+        self.wait(lambda: self.quit_requested.is_set() or not self.windows, "application exit", timeout=None)
 
     def notify_plugins(self, hook, *args):
         return self.plugins is None or self.plugins.notify(hook, *args)

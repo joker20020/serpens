@@ -12,6 +12,7 @@ import tomllib
 
 from serpens.ipc.authority import Authority
 from serpens.ipc.protocol import Command, Topic
+from serpens.config import ProjectConfig
 from serpens.worker import WorkerEntry
 
 
@@ -174,8 +175,9 @@ def _descriptor(plugin_id, distribution, platform, process_commands):
 
 
 class PluginContext:
-    def __init__(self, plugin, commands, cleanup):
+    def __init__(self, plugin, commands, cleanup, config):
         self.state = {}
+        self.config = config
         self._plugin = plugin
         self._commands = commands
         self._cleanup = cleanup
@@ -208,6 +210,7 @@ class PluginContext:
 class PluginPlan:
     entries: tuple[Plugin, ...]
     authority: Authority
+    config: ProjectConfig
 
     @contextmanager
     def activate(self, app):
@@ -218,7 +221,7 @@ class PluginPlan:
             for plugin in self.entries:
                 plugin.verify_resolution(plugin.entry.module)
                 instance = plugin.entry.load()()
-                context = PluginContext(plugin, commands, cleanup)
+                context = PluginContext(plugin, commands, cleanup, self.config)
                 shutdown = getattr(instance, "shutdown", None)
                 if shutdown is not None:
                     context.on_close(shutdown)
@@ -300,4 +303,4 @@ def prepare_plugins(config, app, *, platform, distributions=None):
         groups.update(plugin.groups)
     authority = Authority.load(config.authority, permissions=permissions, windows=set(config.windows),
                                permission_sets=groups)
-    return PluginPlan(tuple(ordered.values()), authority)
+    return PluginPlan(tuple(ordered.values()), authority, config)

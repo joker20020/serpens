@@ -54,10 +54,16 @@ class WindowHandle:
 @dataclass(frozen=True)
 class AppHandle:
     _emit: Callable[[str, dict], Future]
+    _quit: Callable[[], None] | None = None
 
     def emit(self, topic: str, payload: dict) -> Future:
         snapshot = json.loads(json.dumps(payload, allow_nan=False))
         return self._emit(topic, snapshot)
+
+    def quit(self) -> None:
+        if self._quit is None:
+            raise RuntimeError("This application handle cannot request exit")
+        self._quit()
 
 
 class UiQueue:

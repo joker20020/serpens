@@ -85,6 +85,7 @@ def _launch(config, plan, app, profile, loader, *, verify=False):
                 details = _import_callable(config.verify)(host)
                 return {"checks": details, "engine": host.engine_version,
                         "desktop": getattr(host, "actual_desktop", "windows")}
+            plugins.notify("app_ready", host.handle, profile)
             host.serve()
 
 

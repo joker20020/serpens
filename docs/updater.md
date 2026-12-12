@@ -1,0 +1,96 @@
+# 自动更新
+
+Serpens Updater 是独立 wheel。应用启动后立即检查更新，默认每小时检查一次。可启用后台下载，安装由应用在用户确认后发起。GitHub Releases 和自托管 HTTPS 使用相同的签名清单。
+
+## 启用插件
+
+从 Serpens 仓库构建 wheel，并将产物安装到应用的 uv 环境。应用负责锁定所用的插件版本。
+
+```text
+uv build --wheel --out-dir .artifacts/wheels plugins/updater
+uv pip install --no-deps .artifacts/wheels/serpens_updater-0.1.0-py3-none-any.whl
+```
+
+在应用的 `serpens.toml` 启用插件。
+
+```toml
+[plugins.updater]
+distribution = "serpens-updater"
+enabled = true
+```
+
+在应用根目录添加 `updater.toml`。将 `public_key` 替换成随应用分发的 Ed25519 公钥。按列表顺序尝试端点，首个通过签名及应用身份校验的清单决定更新结果。
+
+```toml
+endpoints = ["https://github.com/OWNER/APP/releases/latest/download/latest.json"]
+public_key = "替换为 keygen 输出的 Base64 公钥"
+channel = "stable"
+interval_seconds = 3600
+auto_download = false
+```
+
+后台轮询由 Python 启动。通过窗口能力表分别授予状态查询和主动检查、下载、安装权限。下面的规则仅授予 `main` 窗口操作 `stable` 通道。
+
+```toml
+[[capabilities]]
+windows = ["main"]
+platforms = ["windows", "linux"]
+origin = "app"
+
+[[capabilities.grants]]
+permission = "updater:check"
+allow = ["stable"]
+
+[[capabilities.grants]]
+permission = "updater:download"
+allow = ["stable"]
+
+[[capabilities.grants]]
+permission = "updater:install"
+allow = ["stable"]
+```
+
+使用应用现有的 Bridge 实例调用更新命令。在确认按钮回调中先保存应用状态，然后请求安装。
+
+```javascript
+const channel = "stable";
+const unsubscribe = await bridge.listen("updater.changed", { channel }, showUpdate);
+const status = await bridge.invoke("updater.status", { channel });
+showUpdate(status); // 应用定义的渲染函数。视图销毁时调用 unsubscribe()。
+// 也可以用 updater.check 触发即时检查。
+const ready = await bridge.invoke("updater.download", { channel }, { timeoutMs: 1_210_000 });
+if (ready.state === "ready") {
+  // 用户确认并完成保存后调用。
+  await bridge.invoke("updater.install", { channel, version: ready.version }, { timeoutMs: 30_000 });
+}
+```
+
+`updater.status` 读取最近状态。`checking`、`available`、`downloading`、`ready`、`up_to_date`、`installing` 和 `error` 可用于界面提示。`busy` 表示后台轮询或另一窗口正在执行更新操作，可以稍后再读状态。将发行说明作为文本渲染。安装请求提交后应用会退出，页面可在收到 Promise 结果前关闭。安装命令需要与已下载文件关联的版本。
+
+## 签名和发布
+
+在发行端生成密钥，将私钥保存在应用源码、安装包、GitHub 资产和自托管站点之外。将输出的公钥填入 `updater.toml`，在启用更新的首个安装版本中随应用分发。
+
+```text
+uv run --no-sync python -m serpens_updater keygen --private-key ../serpens-update-key.pem
+```
+
+按[发行指南](release.md)在各目标平台构建产物，使用相同应用 ID 和递增的三段数字版本。签名清单绑定应用、通道、版本、发行说明及每种目标的下载地址、大小、SHA-256。目标格式为 `平台-x86_64-模式`，例如 `windows-x86_64-brownfield` 或 `linux-x86_64-isolation`。为每个准备上线的产物添加一个 `--artifact` 参数。命令可在安装了插件 wheel 的发行环境中运行。
+
+```text
+uv run --no-sync python -m serpens_updater sign --private-key ../serpens-update-key.pem --app my-notes --channel stable --version 1.2.0 --output latest.json --artifact windows-x86_64-brownfield my-notes-1.2.0-brownfield-setup.exe https://github.com/OWNER/APP/releases/download/v1.2.0/my-notes-1.2.0-brownfield-setup.exe --artifact linux-x86_64-brownfield my-notes-1.2.0-brownfield-amd64.deb https://github.com/OWNER/APP/releases/download/v1.2.0/my-notes-1.2.0-brownfield-amd64.deb
+```
+
+- **GitHub Releases** 将安装包和 `latest.json` 上传到同一个公开 Release。稳定通道用 `releases/latest/download/latest.json` 作为入口。给清单里的安装包使用带版本标签的 URL。[GitHub Release 资产](https://docs.github.com/en/rest/releases/assets)
+- **自托管 HTTPS** 将产物上传到带版本的路径，再发布 `latest.json`，例如 `https://updates.example.com/stable/latest.json`。静态站点、对象存储或动态服务均可使用。清单和安装包的重定向需要保持 HTTPS。
+
+客户端按数值比较当前三段版本，选择对应平台和 IPC 模式。清单缺目标或最新版本等于、低于当前版本时，应用维持当前版本。Ed25519 验证使用配置中的公钥。下载端点变化不会改变签名绑定的大小和哈希，安装交接前会再次核对文件。
+
+## 安装行为
+
+| 平台 | 安装流程 |
+| --- | --- |
+| Windows 11 x64 | 使用本版本 Serpens 构建的 NSIS 安装器。安装进程等待旧应用退出，核对当前用户注册的旧版本目录，然后替换安装并启动新版本 |
+| Ubuntu 24.04 x86_64 | 使用系统 `pkexec` 和有认证代理的图形会话。插件核对 deb 的包名、版本、架构，用系统 `apt-get` 安装，随后重新启动应用。安装进程日志写入应用数据目录的 `updates/last-install.log` |
+
+开发模式可预览检查与下载。安装交接需要实际安装的应用。UI 和插件权限的背景见 [IPC 与权限边界](ipc-security.md)。设计参考了静态签名端点和退出后安装流程。[Tauri Updater](https://v2.tauri.app/plugin/updater/) · [Electron autoUpdater](https://www.electronjs.org/docs/latest/api/auto-updater/) · [Ubuntu pkexec](https://manpages.ubuntu.com/manpages/noble/man1/pkexec.1.html)
