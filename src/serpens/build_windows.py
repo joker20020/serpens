@@ -2,7 +2,7 @@
 
 import hashlib
 import os
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import re
 import shutil
 import subprocess
@@ -13,14 +13,23 @@ def _literal(path):
     return str(path).replace("$", "$$").replace('"', '$\\"')
 
 
-def _script(bundle, target, package_id, version, payload):
+def _script(bundle, target, package_id, version, payload, *, title=None, icon=None):
     files = _literal(bundle / "*")
     output = _literal(target)
+    name = _literal(title or package_id)
     registration = rf"Software\Microsoft\Windows\CurrentVersion\Uninstall\{package_id}"
+    installer_icons = shortcut_icon = ""
+    display_icon = rf'  DeleteRegValue HKCU "{registration}" "DisplayIcon"' + "\n  ClearErrors\n"
+    if icon is not None:
+        build_icon = _literal(bundle / "app" / icon)
+        installed_icon = rf"$INSTDIR\{payload}\app\{_literal(PureWindowsPath(icon))}"
+        installer_icons = f'Icon "{build_icon}"\nUninstallIcon "{build_icon}"\n'
+        shortcut_icon = f' "{installed_icon}" 0'
+        display_icon = rf'  WriteRegStr HKCU "{registration}" "DisplayIcon" "$\"{installed_icon}$\",0"' + "\n"
     return rf'''Unicode true
 !include "FileFunc.nsh"
-Name "{package_id} {version}"
-OutFile "{output}"
+Name "{name} {version}"
+{installer_icons}OutFile "{output}"
 InstallDir "$LOCALAPPDATA\Programs\{package_id}"
 InstallDirRegKey HKCU "{registration}" "InstallLocation"
 RequestExecutionLevel user
@@ -99,12 +108,12 @@ runtime_ready:
   ClearErrors
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   IfErrors publication_failed
-  WriteRegStr HKCU "{registration}" "DisplayName" "{package_id}"
+  WriteRegStr HKCU "{registration}" "DisplayName" "{name}"
   WriteRegStr HKCU "{registration}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegStr HKCU "{registration}" "DisplayVersion" "{version}"
   WriteRegStr HKCU "{registration}" "InstallLocation" "$INSTDIR"
   IfErrors publication_failed
-  CreateShortCut "$SMPROGRAMS\{package_id}.lnk" "$INSTDIR\{payload}\runtime\pythonw.exe" '-I -B "$INSTDIR\{payload}\launch.py"'
+{display_icon}  CreateShortCut "$SMPROGRAMS\{package_id}.lnk" "$INSTDIR\{payload}\runtime\pythonw.exe" '-I -B "$INSTDIR\{payload}\launch.py"'{shortcut_icon}
   IfErrors publication_failed
   WriteRegStr HKCU "{registration}" "BundleDirectory" "$INSTDIR\{payload}"
   IfErrors publication_failed
@@ -145,7 +154,8 @@ SectionEnd
 '''
 
 
-def build_installer(bundle: Path, output: Path, package_id: str, version: str) -> Path:
+def build_installer(bundle: Path, output: Path, package_id: str, version: str, *,
+                    title: str | None = None, icon: Path | None = None) -> Path:
     if not re.fullmatch(r"[a-z][a-z0-9-]+", package_id) or not re.fullmatch(r"\d+\.\d+\.\d+", version):
         raise ValueError("Invalid installer name or version")
     configured = os.getenv("SERPENS_MAKENSIS")
@@ -164,7 +174,7 @@ def build_installer(bundle: Path, output: Path, package_id: str, version: str) -
         environment["TEMP"] = environment["TMP"] = str(temporary)
         target = temporary / output.name
         script = temporary / "install.nsi"
-        script.write_text(_script(bundle, target, package_id, version, f"payload-{token}"),
+        script.write_text(_script(bundle, target, package_id, version, f"payload-{token}", title=title, icon=icon),
                           encoding="utf-8-sig")
         subprocess.run([str(compiler), "/V2", str(script)], env=environment, check=True, timeout=180)
         target.replace(output)

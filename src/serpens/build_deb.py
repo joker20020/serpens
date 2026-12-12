@@ -11,8 +11,11 @@ _PACKAGE_ID = re.compile(r"[a-z0-9][a-z0-9+.-]+")
 _VERSION = re.compile(r"[0-9][a-zA-Z0-9.+:~-]*")
 
 
-def build_deb(bundle: Path, output: Path, *, package_id: str, version: str) -> Path:
-    """Package an Ubuntu amd64 bundle at a .deb path or in an output directory."""
+def build_deb(
+    bundle: Path, output: Path, *, package_id: str, version: str,
+    title: str | None = None, icon: Path | None = None,
+) -> Path:
+    """Package an Ubuntu amd64 bundle, with an optional icon relative to bundle/app."""
     if not _PACKAGE_ID.fullmatch(package_id):
         raise ValueError(f"Invalid Debian package name: {package_id!r}")
     if not _VERSION.fullmatch(version):
@@ -21,6 +24,12 @@ def build_deb(bundle: Path, output: Path, *, package_id: str, version: str) -> P
         (bundle / path).is_file() for path in ("runtime/bin/python3", "launch.py", "manifest.json")
     ):
         raise ValueError("The bundle must contain app/, runtime/bin/python3, launch.py, and manifest.json")
+    if icon is not None:
+        app = (bundle / "app").resolve()
+        path = (app / icon).resolve()
+        if icon.is_absolute() or not path.is_relative_to(app) or path.suffix.lower() != ".png" or not path.is_file():
+            raise ValueError("The desktop icon must be a PNG path relative to bundle/app")
+        icon = path.relative_to(app)
     if output.suffix != ".deb":
         output = output / f"{package_id}_{version.split(':', 1)[-1]}_amd64.deb"
 
@@ -28,7 +37,7 @@ def build_deb(bundle: Path, output: Path, *, package_id: str, version: str) -> P
         package = Path(work_dir).resolve() / "package"
         installed = package / "opt" / package_id
         shutil.copytree(bundle, installed, symlinks=True)
-        _write_metadata(package, package_id, version)
+        _write_metadata(package, package_id, version, title, icon)
         _set_permissions(package, installed)
         (installed / "runtime" / "bin" / "python3").chmod(0o755)
 
@@ -48,7 +57,12 @@ def build_deb(bundle: Path, output: Path, *, package_id: str, version: str) -> P
     return output
 
 
-def _write_metadata(package: Path, package_id: str, version: str) -> None:
+def _desktop_value(value: str) -> str:
+    escaped = value.replace("\\", r"\\").replace("\t", r"\t").replace("\r", r"\r").replace("\n", r"\n")
+    return re.sub(r"^ +| +$", lambda spaces: r"\s" * len(spaces[0]), escaped)
+
+
+def _write_metadata(package: Path, package_id: str, version: str, title: str | None, icon: Path | None) -> None:
     control = package / "DEBIAN" / "control"
     control.parent.mkdir()
     control.write_text(
@@ -77,10 +91,16 @@ def _write_metadata(package: Path, package_id: str, version: str) -> None:
 
     desktop = package / "usr" / "share" / "applications" / f"{package_id}.desktop"
     desktop.parent.mkdir(parents=True)
+    name = _desktop_value(title or package_id.replace("-", " ").title())
+    icon_entry = ""
+    if icon is not None:
+        installed_icon = _desktop_value(f"/opt/{package_id}/app/{icon.as_posix()}")
+        icon_entry = f"Icon={installed_icon}\n"
     desktop.write_text(
         "[Desktop Entry]\n"
         "Type=Application\n"
-        f"Name={package_id.replace('-', ' ').title()}\n"
+        f"Name={name}\n"
+        f"{icon_entry}"
         f"Exec=/usr/bin/{package_id}\n"
         "Terminal=false\n"
         "Categories=Utility;\n",

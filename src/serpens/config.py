@@ -19,6 +19,16 @@ def _relative(root: Path, value: object, key: str) -> Path:
     return path
 
 
+def _icon(root: Path, icons: dict, platform: str, suffix: str) -> Path | None:
+    if platform not in icons:
+        return None
+    key = f"app.icon.{platform}"
+    path = _relative(root, icons[platform], key)
+    if path.suffix.lower() != suffix or not path.is_file():
+        raise ValueError(f"{key} must point to an existing {suffix} file")
+    return path
+
+
 @dataclass(frozen=True)
 class ProjectConfig:
     root: Path
@@ -32,6 +42,12 @@ class ProjectConfig:
     package_id: str = "serpens-app"
     version: str = "0.1.0"
     verify: str | None = None
+    title: str | None = None
+    windows_icon: Path | None = None
+    linux_icon: Path | None = None
+
+    def window_title(self, label: str) -> str:
+        return self.title or f"Serpens · {label}"
 
     def environment(self) -> Path:
         for directory in (self.root, *self.root.parents):
@@ -69,6 +85,14 @@ class ProjectConfig:
             raise ValueError("app.version must be numeric major.minor.patch")
         if verify is not None and (not isinstance(verify, str) or _entry.fullmatch(verify) is None):
             raise ValueError("app.verify must be module:function")
+        title = app.get("title")
+        if title is not None and (
+            not isinstance(title, str) or not title.strip() or any(ord(char) < 32 for char in title)
+        ):
+            raise ValueError("app.title must be a non-empty single-line string")
+        icons = app.get("icon", {})
+        if not isinstance(icons, dict) or icons.keys() - {"windows", "linux"}:
+            raise ValueError("app.icon must be a table with windows or linux paths")
         configured = []
         process_commands = []
         for plugin_id, spec in data.get("plugins", {}).items():
@@ -93,4 +117,6 @@ class ProjectConfig:
             _relative(root, security.get("capabilities", "capabilities.toml"), "security.capabilities"),
             _relative(root, ipc.get("isolation_dir", "frame"), "security.ipc.isolation_dir"),
             entry, tuple(configured), tuple(process_commands), package_id, version, verify,
+            title=title, windows_icon=_icon(root, icons, "windows", ".ico"),
+            linux_icon=_icon(root, icons, "linux", ".png"),
         )

@@ -20,9 +20,9 @@ from serpens.runtime import Runtime
 
 from .win32 import (
     Callback, HRESULT, P, PTR, TOKEN, W, add_ref, api, call, check, client_rect,
-    co_initialize, co_uninitialize, create_window, destroy_window, dispatch_message, get_window_data,
-    is_window, output, peek_message, query, release, set_window_data, set_window_text, show_window,
-    string, translate_message,
+    co_initialize, co_uninitialize, create_window, destroy_icon, destroy_window, dispatch_message,
+    get_window_data, is_window, load_window_icons, output, peek_message, query, release, set_window_data,
+    set_window_icons, set_window_text, show_window, string, translate_message,
 )
 
 
@@ -60,6 +60,7 @@ class WindowsApp:
         )
         self.visible = visible
         self.windows = {}
+        self.window_icons = ()
         self.trace = [] if trace_limit is None else deque(maxlen=trace_limit)
         self.callbacks = []
         self.retired_frames = deque()
@@ -72,6 +73,8 @@ class WindowsApp:
     def __enter__(self):
         check(co_initialize(None, 2))  # COINIT_APARTMENTTHREADED
         try:
+            if self.config.windows_icon is not None:
+                self.window_icons = load_window_icons(self.config.windows_icon)
             self.runtime = Runtime()
             self.dll = c.WinDLL(str(self.loader))
             create_environment = api(
@@ -104,6 +107,9 @@ class WindowsApp:
                 except OSError as error:
                     errors.append(error)
         finally:
+            for icon in self.window_icons:
+                destroy_icon(icon)
+            self.window_icons = ()
             self.retired_frames.clear()
             environment, self.environment = self.environment, None
             release(environment)
@@ -210,7 +216,7 @@ class Window:
         self.bounds = None
         self.closed = False
         self.controller_aborted = False
-        self.hwnd = create_window(f"Serpens · {label}")
+        self.hwnd = create_window(app.config.window_title(label))
         if not self.hwnd:
             raise c.WinError(c.get_last_error())
         c.set_last_error(0)
@@ -219,6 +225,7 @@ class Window:
             error = c.WinError(c.get_last_error())
             destroy_window(self.hwnd)
             raise error
+        set_window_icons(self.hwnd, app.window_icons)
         if app.visible:
             show_window(self.hwnd, 5)  # SW_SHOW
 

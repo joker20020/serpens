@@ -22,7 +22,8 @@ def bundle(tmp_path):
     return root
 
 
-def test_deb_installs_app_and_private_runtime(bundle, tmp_path, monkeypatch):
+@pytest.mark.parametrize("branded", [False, True])
+def test_deb_installs_app_and_private_runtime(bundle, tmp_path, monkeypatch, branded):
     extracted = tmp_path / "extracted"
     dpkg_deb = shutil.which("dpkg-deb")
     if dpkg_deb is None:
@@ -36,7 +37,13 @@ def test_deb_installs_app_and_private_runtime(bundle, tmp_path, monkeypatch):
         monkeypatch.setattr("serpens.build_deb.subprocess.run", build_archive)
 
     output = tmp_path / "artifacts" / "notes.deb"
-    assert build_deb(bundle, output, package_id="serpens-notes", version="0.1.0") == output
+    options = {}
+    if branded:
+        icon = Path("assets/应用 图标.png")
+        (bundle / "app" / icon.parent).mkdir()
+        (bundle / "app" / icon).write_bytes(b"bundled icon")
+        options = {"title": " 档案\\索引 ", "icon": icon}
+    assert build_deb(bundle, output, package_id="serpens-notes", version="0.1.0", **options) == output
     assert output.is_file()
     if dpkg_deb:
         subprocess.run([dpkg_deb, "--raw-extract", output, extracted], check=True)
@@ -55,7 +62,15 @@ def test_deb_installs_app_and_private_runtime(bundle, tmp_path, monkeypatch):
     assert (installed / "launch.py").read_bytes() == (bundle / "launch.py").read_bytes()
     assert (installed / "manifest.json").read_bytes() == (bundle / "manifest.json").read_bytes()
     desktop = extracted / "usr" / "share" / "applications" / "serpens-notes.desktop"
-    assert "Exec=/usr/bin/serpens-notes\n" in desktop.read_text(encoding="utf-8")
+    desktop_entries = desktop.read_text(encoding="utf-8").splitlines()
+    assert "Exec=/usr/bin/serpens-notes" in desktop_entries
+    if branded:
+        assert r"Name=\s档案\\索引\s" in desktop_entries
+        assert "Icon=/opt/serpens-notes/app/assets/应用 图标.png" in desktop_entries
+        assert (installed / "app" / icon).read_bytes() == b"bundled icon"
+    else:
+        assert "Name=Serpens Notes" in desktop_entries
+        assert not any(line.startswith("Icon=") for line in desktop_entries)
     launcher = extracted / "usr" / "bin" / "serpens-notes"
     assert launcher.read_bytes().startswith(b"#!/bin/sh\n")
     assert b'"$runtime/bin/python3" -I -B "$app/launch.py" "$@"' in launcher.read_bytes()
@@ -69,6 +84,15 @@ def test_deb_rejects_invalid_metadata(bundle, tmp_path, package_id, version):
     output = tmp_path / "notes.deb"
     with pytest.raises(ValueError):
         build_deb(bundle, output, package_id=package_id, version=version)
+    assert not output.exists()
+
+
+@pytest.mark.parametrize("icon", [Path("../outside.png"), Path("missing.png"), Path("index.html")])
+def test_deb_rejects_icon_paths_without_a_packaged_png(bundle, tmp_path, icon):
+    (bundle / "outside.png").write_bytes(b"not under app")
+    output = tmp_path / "notes.deb"
+    with pytest.raises(ValueError, match="icon"):
+        build_deb(bundle, output, package_id="serpens-notes", version="0.1.0", icon=icon)
     assert not output.exists()
 
 

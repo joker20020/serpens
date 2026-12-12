@@ -83,6 +83,7 @@ class LinuxApp:
         self.error = None
         self.engine_version = None
         self.actual_desktop = None
+        self.window_icon = None
         self.runtime = None
         self.context = self.network = None
 
@@ -98,6 +99,11 @@ class LinuxApp:
             raise FileNotFoundError("Isolation assets are missing")
         self.bridge = Path(__file__).with_name("linux_bridge.js").read_text(encoding="utf-8")
         try:
+            if self.actual_desktop == "x11" and self.config.linux_icon is not None:
+                try:
+                    self.window_icon = Gdk.Texture.new_from_filename(str(self.config.linux_icon))
+                except self.GLib.Error as error:
+                    raise ValueError(f"Could not load app.icon.linux: {error.message}") from error
             self.runtime = Runtime()
             self.context = self.WebKit.WebContext.new()
             self.context.register_uri_scheme(SCHEME, self.serve_resource)
@@ -267,8 +273,12 @@ class Window:
         self.listen(self.view, "web-process-terminated", self.renderer_failed)
         self.listen(self.view, "permission-request", self.deny_permission, True)
         self.listen(self.view, "context-menu", lambda *_: True, True)
-        self.widget = app.Gtk.Window(title=f"Serpens · {label}", default_width=640, default_height=480)
+        self.widget = app.Gtk.Window(title=app.config.window_title(label), default_width=640, default_height=480)
         self.widget.set_child(self.view)
+        if app.actual_desktop == "wayland" and app.config.linux_icon is not None:
+            self.listen(self.widget, "map", self.set_wayland_application_id)
+        elif app.window_icon is not None:
+            self.listen(self.widget, "realize", self.set_x11_icon)
         self.listen(self.widget, "close-request", self.close, True)
 
     @property
@@ -289,6 +299,18 @@ class Window:
         if self.app.visible:
             self.widget.present()
         self.view.load_uri(APP_URL)
+
+    def set_x11_icon(self, widget):
+        widget.get_surface().set_icon_list([self.app.window_icon])
+
+    def set_wayland_application_id(self, widget):
+        import gi
+
+        gi.require_version("GdkWayland", "4.0")
+        from gi.repository import GdkWayland
+
+        # The window's Wayland toplevel exists after GTK's default map handler.
+        GdkWayland.WaylandToplevel.set_application_id(widget.get_surface(), self.app.config.package_id)
 
     def decide_policy(self, _, decision, kind):
         policy = self.app.WebKit.PolicyDecisionType

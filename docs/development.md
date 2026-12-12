@@ -88,12 +88,27 @@ npm CLI 直接运行已经同步好的 `src-serpens/.venv` 解释器，并要求
 | `app.id`、`app.version` | 安装包标识和三段数字版本。升级保留同一 ID |
 | `app.entry` | 创建 `App` 的零参数工厂，格式为 `module:function` |
 | `app.windows` | 唯一的窗口标签列表，用于创建窗口、匹配能力 |
+| `app.title` | 可选的初始原生窗口标题，也用于安装程序或桌面入口的显示名称 |
+| `app.icon.windows`、`app.icon.linux` | 可选的应用图标。Windows 使用 ICO，Linux 使用 PNG，路径相对于 `serpens.toml` 所在目录 |
 | `app.verify` | 可选自检函数，接收已启动的宿主，返回可序列化的检查结果 |
 | `security.capabilities` | 相对于 Python 项目目录的权限文件，默认 `capabilities.toml` |
 | `security.ipc.mode`、`security.ipc.isolation_dir` | 默认 `brownfield`，隔离策略目录默认 `frame` |
 | `plugins.<id>` | 选择发行包、启用插件及进程命令，见[插件开发](plugins.md) |
 
 从前端根目录运行 `npm run serpens doctor`，或进入 `src-serpens/` 运行 `uv run --no-sync python -m serpens doctor`，可以核对解释器、桌面后端、模式、有效授权与未收集的依赖来源。用 `npm run serpens -- dev --mode isolation` 覆盖本次桌面启动的 IPC 模式。
+
+### 窗口标题与应用图标
+
+```toml
+[app]
+title = "我的应用"
+
+[app.icon]
+windows = "icons/app.ico"
+linux = "icons/app.png"
+```
+
+将这两个资源文件与项目一同提交。在 Windows 上，同一 ICO 用于原生窗口、开始菜单快捷方式、已安装应用列表和安装器。建议包含小尺寸和大尺寸图像，例如 16、32、48 和 256 像素。在 Ubuntu 上，PNG 用于桌面启动器，X11 窗口也使用该图标。Wayland 的任务栏或 Dock 由桌面环境根据已安装的桌面入口显示图标。运行期间仍可通过 `context.window.set_title(text)` 修改当前窗口的标题。
 
 ## 从页面调用命令
 

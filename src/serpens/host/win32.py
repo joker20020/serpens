@@ -39,6 +39,10 @@ _create_window = api(
 register_class = api(user, "RegisterClassW", w.WORD, PTR(WindowClass))
 default_window_proc = api(user, "DefWindowProcW", c.c_ssize_t, w.HWND, w.UINT, w.WPARAM, w.LPARAM)
 load_cursor = api(user, "LoadCursorW", w.HANDLE, w.HINSTANCE, P)
+load_image = api(user, "LoadImageW", w.HANDLE, w.HINSTANCE, W, w.UINT, c.c_int, c.c_int, w.UINT)
+system_metric = api(user, "GetSystemMetrics", c.c_int, c.c_int)
+send_message = api(user, "SendMessageW", c.c_ssize_t, w.HWND, w.UINT, w.WPARAM, w.LPARAM)
+destroy_icon = api(user, "DestroyIcon", w.BOOL, w.HICON)
 module_handle = api(kernel, "GetModuleHandleW", w.HINSTANCE, W)
 destroy_window = api(user, "DestroyWindow", w.BOOL, w.HWND)
 is_window = api(user, "IsWindow", w.BOOL, w.HWND)
@@ -85,6 +89,26 @@ def create_window(title):
     instance = _register_host_window()
     return _create_window(0, HOST_WINDOW_CLASS, title, WS_OVERLAPPEDWINDOW, 100, 100, 640, 480,
                           None, None, instance, None)
+
+
+def load_window_icons(path):
+    icons = []
+    # The dimensions follow ICON_SMALL and ICON_BIG order for WM_SETICON.
+    for width_metric, height_metric in ((49, 50), (11, 12)):
+        # IMAGE_ICON with LR_LOADFROMFILE returns an icon owned by the application.
+        icon = load_image(None, str(path), 1, system_metric(width_metric), system_metric(height_metric), 0x0010)
+        if not icon:
+            error = c.get_last_error()
+            for loaded in icons:
+                destroy_icon(loaded)
+            raise c.WinError(error, f"Could not load window icon {path}")
+        icons.append(icon)
+    return tuple(icons)
+
+
+def set_window_icons(hwnd, icons):
+    for size, icon in enumerate(icons):
+        send_message(hwnd, 0x0080, size, icon)  # WM_SETICON
 
 
 def check(status):
