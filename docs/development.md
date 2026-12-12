@@ -4,6 +4,43 @@
 
 ## 推荐项目结构
 
+将 Web 前端项目放在仓库根目录，Python 后端和桌面配置放在 `src-serpens/`。目录布局参考 Tauri 的 `src-tauri/`，运行职责参考 Electron 的主进程与渲染进程分工。[Tauri 项目结构](https://v2.tauri.app/start/project-structure/) · [Electron 进程模型](https://www.electronjs.org/docs/latest/tutorial/process-model)
+
+```text
+my-app/
+├── package.json                  # 前端依赖和构建脚本
+├── vite.config.ts                # 前端构建配置
+├── index.html                    # 前端源入口
+├── src/                          # WebView 中运行的前端源码
+│   ├── main.ts
+│   ├── components/
+│   └── api/                       # 封装 invoke 和事件订阅
+├── public/                        # 前端静态资源
+├── src-serpens/
+│   ├── pyproject.toml             # Python 依赖
+│   ├── uv.lock
+│   ├── app.py                     # Python 应用入口 app:create_app
+│   ├── commands/                 # 前端可以调用的 IPC 命令
+│   ├── services/                 # 业务逻辑、数据库和系统操作
+│   ├── tests/                    # Python 业务及命令测试
+│   ├── serpens.toml              # 窗口、IPC 模式和插件配置
+│   ├── capabilities.toml         # 窗口权限和作用域
+│   ├── updater.toml              # 启用更新插件时添加
+│   ├── sdk/                      # WebView 使用的 Serpens IPC 桥
+│   ├── frame/                    # Isolation 专用帧和策略脚本
+│   ├── brownfield/               # Brownfield 前端构建产物
+│   └── isolation/                # Isolation 前端构建产物
+└── .artifacts/dist/               # Windows 安装器和 Ubuntu deb
+```
+
+前端只维护一份 `src/`。构建脚本为启用的 IPC 模式生成对应的 `index.html` 和静态资源，页面复用 `sdk/` 中的 IPC 桥。Isolation 将策略脚本放在独立的 `frame/` 中。Python 入口负责创建 App 并注册 `commands/`，命令调用 `services/` 完成业务操作。各窗口的调用权限由 `capabilities.toml` 声明。
+
+进入 `src-serpens/` 后，用 uv 管理其中的 `.venv` 并运行 Serpens CLI。提交 `pyproject.toml` 和 `uv.lock`。如需将安装包放在应用仓库根目录，可在 build 命令中传入 `--output ../.artifacts/dist`。启用更新插件时，将 `updater.toml` 放在 `src-serpens/`。[自动更新配置](updater.md)
+
+## 最小模板目录
+
+当前 `scripts/new-desktop.py` 生成单目录模板，使用静态 HTML 和 JavaScript 启动笔记示例。
+
 ```text
 my-notes/
 ├── pyproject.toml       # 项目元数据和 Python 依赖
@@ -26,7 +63,7 @@ my-notes/
 └── notes.json           # 笔记示例数据
 ```
 
-提交 `pyproject.toml` 和 `uv.lock`，在各目标平台用 uv 创建本地 `.venv`。Python 业务增多时可将模块组织到项目根目录下的包里，例如在 `my_notes/application.py` 定义工厂，并将 `app.entry` 更新为 `my_notes.application:create_app`。
+在各目标平台用 uv 创建本地 `.venv`。Python 业务增多时可将模块组织到项目目录下的包里，例如在 `my_notes/application.py` 定义工厂，并将 `app.entry` 更新为 `my_notes.application:create_app`。
 
 使用前端构建工具时，让对应模式的静态产物保留模板中的 `index.html` 入口和 SDK 引用。仅发布默认 Brownfield 模式时，运行所需的页面入口是 `brownfield/index.html`。同时发布 Isolation 时，保留 `isolation/index.html` 与独立的 `frame/` 资源。启用更新插件时，在项目根目录添加 `updater.toml`。[自动更新配置](updater.md)
 

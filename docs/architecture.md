@@ -211,7 +211,7 @@ const summary = await invoke("report.summary", { rows: [10, 20] })
 | Capability | 应用作者编写，构建器校验，核心执行 | 将一组权限及其作用域绑定到指定平台、窗口标签和文档来源。安装插件与授予页面权限是两个步骤。 |
 | Plugin | 应用作者显式启用的 Python 发行包 | 通过公共 SDK 注册命令、事件、状态和生命周期钩子。可附前端绑定，底层仍走同一协议。 |
 
-默认模板在项目根目录放置 Python 应用入口 `app.py`、配置 `serpens.toml` 与权限文件 `capabilities.toml`。两种模式的页面、共享 SDK 和独立隔离策略分别放在 `brownfield/`、`isolation/`、`sdk/` 和 `frame/`。适配层维护 UI 线程对象、操作系统句柄和内部 IPC 编码。应用和插件通过公共接口接入。[推荐项目结构](development.md#推荐项目结构)
+推荐将 Web 前端源码放在仓库根目录的 `src/`，在 `src-serpens/` 集中管理 Python 入口、uv 环境、窗口配置与权限。两种模式的前端产物、共享 SDK 和独立隔离策略在 Serpens 项目目录下分别使用 `brownfield/`、`isolation/`、`sdk/` 和 `frame/`。适配层维护 UI 线程对象、操作系统句柄和内部 IPC 编码。应用和插件通过公共接口接入。[推荐项目结构](development.md#推荐项目结构)
 
 Tauri 把核心、WebView 和异步消息作为基础，并以共享状态供多个命令使用。Serpens 将这套关系映射到 CPython 的对象生命周期和线程调度。[Tauri 进程模型](https://v2.tauri.app/concept/process-model/) · [进程间通信](https://v2.tauri.app/concept/inter-process-communication/) · [状态管理](https://v2.tauri.app/develop/state-management/)
 

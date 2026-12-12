@@ -7,7 +7,7 @@ Serpens 使用系统 WebView 渲染界面，由 Python 核心管理原生窗口�
 | 要完成的工作 | 对应文档 |
 | --- | --- |
 | 理解进程模型、平台适配和首版设计取舍 | [架构设计](docs/architecture.md) |
-| 创建窗口、编写命令、使用事件和异步资源 | [应用开发与配置](docs/development.md) |
+| 组织项目目录、创建窗口、编写命令和使用事件 | [应用开发与配置](docs/development.md) |
 | 选择 Brownfield 或 Isolation，配置窗口能力和作用域 | [IPC 与权限边界](docs/ipc-security.md) |
 | 编写 wheel 插件，启用可选工作进程 | [插件与 worker](docs/plugins.md) |
 | 通过 GitHub Releases 或自托管 HTTPS 更新应用 | [自动更新](docs/updater.md) |
