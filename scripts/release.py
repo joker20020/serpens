@@ -173,9 +173,18 @@ def publish(archives, version, npm, pypi_token, npm_token):
             config.write_text("//registry.npmjs.org/:_authToken=${SERPENS_NPM_TOKEN}\n", encoding="ascii")
             env.update(NPM_CONFIG_USERCONFIG=str(config), SERPENS_NPM_TOKEN=npm_token)
         for name, archive, expected in pending:
-            run([*npm, "publish", "./" + archive.name, "--access", "public", "--tag", "latest",
-                 "--registry", NPM_REGISTRY, f"--@serpens-app:registry={NPM_REGISTRY}",
-                 "--dry-run=false", "--ignore-scripts"], cwd=output, env=env)
+            try:
+                run([*npm, "publish", "./" + archive.name, "--access", "public", "--tag", "latest",
+                     "--registry", NPM_REGISTRY, f"--@serpens-app:registry={NPM_REGISTRY}",
+                     "--dry-run=false", "--ignore-scripts"], cwd=output, env=env)
+            except subprocess.CalledProcessError as error:
+                hint = ""
+                if name.startswith("@"):
+                    scope = name.split("/", 1)[0]
+                    hint = (f" For E404 'Scope not found', create the {scope[1:]} organization on npmjs.com "
+                            f"or use an account or token with publish access to {scope}.")
+                raise ValueError(f"npm could not publish {name}@{version} (exit {error.returncode}).{hint} "
+                                 f'Retry with --publish --from-dir "{output}" to reuse the artifacts.') from error
             confirm_npm_release(name, version, expected)
 
 

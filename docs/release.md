@@ -21,7 +21,15 @@ uv venv --python /usr/bin/python3 --system-site-packages
 
 发布脚本需要 uv、Python 3.11 或更高版本，以及 Node.js 和 npm。它校验 `pyproject.toml`、`packages/cli/package.json` 和 `packages/create-serpens/package.json` 使用同一个三段式发行版本，再按 `serpens-desktop`、`@serpens-app/cli` 和 `create-serpens` 的顺序上传。首次发布需要 PyPI token 对项目的创建或发布权限，以及对应 npm 包名和作用域权限。[uv 发布文档](https://docs.astral.sh/uv/guides/package/#publishing-your-package) · [npm 公开作用域包](https://docs.npmjs.com/creating-and-publishing-scoped-public-packages/)
 
-把 `scripts/release.example.toml` 复制为 `scripts/release.local.toml`，填入 PyPI API token。npm 可先运行 `npm login`，按账户要求完成验证，然后将 `npm_token` 留空。注册表支持直接发布的账户也可填写有发布权限的 npm token。npm 自 2027 年 1 月起将停止用此类 token 直接发布，届时本地发布使用 `npm login` 和交互验证。凭据文件和本地 `.npmrc`、`.pypirc`、`.env` 已列入 Git 忽略规则。[npm 发布验证](https://docs.npmjs.com/requiring-2fa-for-package-publishing-and-settings-modification/) · [npm token 政策](https://docs.npmjs.com/using-private-packages-in-a-ci-cd-workflow/)
+### 首次设置 npm 作用域
+
+`@serpens-app/cli` 发布在 `@serpens-app` 作用域下。如果你的 npm 用户名是 `serpens-app`，可用该账户直接发布。使用其他用户名时，在 npm 官网通过 **Add an Organization** 创建 `serpens-app`，选择 **Unlimited public packages** 免费方案。如果组织已存在，请由组织所有者授予你的 npm 账号发布权限。[npm 创建组织](https://docs.npmjs.com/creating-an-organization/) · [npm 作用域规则](https://docs.npmjs.com/about-scopes/)
+
+通过 `npm login --registry https://registry.npmjs.org` 登录具有发布权限的账户，并用 `npm whoami --registry https://registry.npmjs.org` 核对用户名。如果使用 `npm_token`，其授权范围需包含 `@serpens-app`，同时具备直接发布权限。`E404 Scope not found` 表示本次请求未找到可用的发布作用域，需要先核对组织和凭据的权限。[npm 发布验证](https://docs.npmjs.com/requiring-2fa-for-package-publishing-and-settings-modification/)
+
+### 构建与上传
+
+把 `scripts/release.example.toml` 复制为 `scripts/release.local.toml`，填入 PyPI API token。使用 npm 登录会话时，将 `npm_token` 留空。npm 自 2027 年 1 月起将停止用此类 token 直接发布，届时本地发布使用 `npm login` 和交互验证。凭据文件和本地 `.npmrc`、`.pypirc`、`.env` 已列入 Git 忽略规则。[npm token 政策](https://docs.npmjs.com/using-private-packages-in-a-ci-cd-workflow/)
 
 从仓库根目录执行。第一条命令只构建产物，第二条命令构建并上传。两条命令默认写入 `.artifacts/release/<版本>/`，如果你依次执行两条命令，请用 `--from-dir` 发布第一步已构建的产物。
 

@@ -1,5 +1,6 @@
 import importlib.util
 from pathlib import Path
+import subprocess
 
 import pytest
 
@@ -108,3 +109,29 @@ def test_npm_confirmation_waits_for_registry_visibility(monkeypatch):
     release.confirm_npm_release("create-serpens", "1.0.0", "sha512-fixture")
 
     assert delays == [2]
+
+
+def test_failed_scoped_publish_explains_scope_and_how_to_resume(monkeypatch, tmp_path):
+    archives = release.artifacts(tmp_path, "1.0.0")
+    for path in archives:
+        path.write_bytes(b"archive")
+    uploaded = []
+
+    def run(args, *, cwd, env):
+        if args[0] == "uv":
+            return
+        assert cwd == tmp_path
+        uploaded.append(args[2])
+        raise subprocess.CalledProcessError(1, args)
+
+    monkeypatch.setattr(release, "run", run)
+    monkeypatch.setattr(release, "npm_integrity", lambda name, version: None)
+
+    with pytest.raises(ValueError, match="Scope not found") as failure:
+        release.publish(archives, "1.0.0", ("npm",), "pypi-fixture", "npm-fixture")
+
+    message = str(failure.value)
+    assert "@serpens-app/cli@1.0.0" in message
+    assert f'--publish --from-dir "{tmp_path}"' in message
+    assert "npm-fixture" not in message
+    assert uploaded == ["./serpens-app-cli-1.0.0.tgz"]
