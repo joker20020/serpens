@@ -1,5 +1,7 @@
 # Serpens
 
+<img src="src/serpens/templates/desktop/sdk/serpens.png" alt="Serpens 图标" width="88" align="right">
+
 使用 Web 技术和 Python 构建桌面应用。
 
 [![Ubuntu desktop acceptance](https://github.com/joker20020/serpens/actions/workflows/ubuntu-acceptance.yml/badge.svg)](https://github.com/joker20020/serpens/actions/workflows/ubuntu-acceptance.yml)
@@ -10,7 +12,7 @@ Serpens 在系统 WebView 中渲染界面，由 Python 管理原生窗口、IPC�
 
 - **原生 WebView** 在 Windows 11 x64 上使用 WebView2，在 Ubuntu 24.04 x86_64 上使用 GTK 4 和 WebKitGTK 6.0，覆盖 Wayland 与 X11。
 - **有权限边界的 IPC** 通过同一套命令和事件 API 支持 Brownfield 与 Isolation。窗口能力和作用域由应用配置。
-- **Python 插件与工作进程** 从已安装的 wheel 加载显式启用的插件，必要时在独立 Python 进程执行命令。
+- **Python 插件与工作进程** 用 CLI 安装插件并显式配置窗口权限，按需在独立 Python 进程执行命令。
 - **应用发行与更新** 从经验证的 uv 环境组装私有 Python 运行时，生成 Windows 安装器或 Ubuntu deb。可选更新插件支持 GitHub Releases 和自托管 HTTPS。
 
 ## 快速开始
@@ -41,7 +43,11 @@ uv sync
 uv run --no-sync python -m serpens dev
 ```
 
-Vue 和 React 的前端源码在 `src/`。Python 应用、权限和 uv 环境在 `src-serpens/`。将生成的 `uv.lock` 纳入版本控制，后续用 `uv sync --locked` 同步。新应用默认使用 Brownfield，也可在项目配置或 CLI 中选择 Isolation。[项目布局与命令](docs/development.md#推荐项目结构)
+Vue 和 React 的前端源码在 `src/`。Python 应用、权限、图标和启动页在 `src-serpens/`。默认启动页在桌面 IPC 握手完成后收起。将生成的 `uv.lock` 纳入版本控制，后续用 `uv sync --locked` 同步。新应用默认使用 Brownfield，也可在项目配置或 CLI 中选择 Isolation。[项目布局与命令](docs/development.md#推荐项目结构)
+
+## 安装插件
+
+同步项目的 uv 环境后，可以从包索引或本地 wheel 安装插件。Vue 或 React 项目从根目录运行 `npm run serpens -- plugin add <包名或路径>`。纯 Python 项目在 `src-serpens/` 中运行 `uv run --no-sync serpens plugin add <包名或路径>`。命令将插件纳入锁定依赖并写入 `serpens.toml`。窗口调用权限由 `capabilities.toml` 授予。[安装与授权](docs/plugins.md#通过-cli-安装)
 
 ## 构建应用
 

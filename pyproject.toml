@@ -2,7 +2,7 @@
 name = "serpens-desktop"
 version = "0.1.0"
 requires-python = ">=3.11"
-dependencies = ["cryptography>=45"]
+dependencies = ["cryptography>=45", "tomlkit>=0.13"]
 
 [project.scripts]
 serpens = "serpens.__main__:main"

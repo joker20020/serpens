@@ -9,10 +9,11 @@ mode=${5:?Pass brownfield or isolation.}
 
 shopt -s nullglob
 wheels=("$archives"/serpens_desktop-*.whl)
+plugins=("$archives"/serpens_notes-*.whl)
 generators=("$archives"/create-serpens-*.tgz)
 cli_archives=("$archives"/serpens-app-cli-*.tgz)
-if (( ${#wheels[@]} != 1 || ${#generators[@]} != 1 || ${#cli_archives[@]} != 1 )); then
-    echo "Expected one framework wheel, generator archive, and CLI archive." >&2
+if (( ${#wheels[@]} != 1 || ${#plugins[@]} != 1 || ${#generators[@]} != 1 || ${#cli_archives[@]} != 1 )); then
+    echo "Expected one framework wheel, notes plugin wheel, generator archive, and CLI archive." >&2
     exit 1
 fi
 
@@ -25,7 +26,7 @@ logged() {
 check_roundtrip() {
     jq -e --arg desktop "$desktop" '
         .desktop == $desktop and (.engine | type == "string" and length > 0) and
-        .checks.rendered == true and .checks.message == "Hello, Serpens!" and
+        .checks.rendered == true and .checks.startup == "ready" and .checks.message == "Hello, Serpens!" and
         .checks.denied == "PERMISSION_DENIED"
     ' "$1"
 }
@@ -55,11 +56,13 @@ cd "$app"
 
 if [[ "$template" == vanilla ]]; then
     cd src-serpens
-    driver=(uv run --locked python -m serpens)
+    driver=(uv run --no-sync python -m serpens)
 else
     logged npm-install npm install --no-audit --no-fund
     driver=(npm run serpens --)
 fi
+
+logged plugin-install "${driver[@]}" plugin add "${plugins[0]}"
 
 logged dev bash "$archives/run-ubuntu-desktop.sh" "$desktop" \
     timeout 180s "${driver[@]}" dev --verify --mode "$mode"
@@ -80,6 +83,8 @@ cp -- "${packages[0]}" "$package"
 (cd "$reports" && sha256sum -- "${package##*/}" > package.sha256)
 test "$(dpkg-deb --field "$package" Package)" = "$app"
 logged install sudo apt-get install -y --no-install-recommends "$package"
+test -r "/opt/$app/app/sdk/serpens.png"
+grep -Fx "Icon=/opt/$app/app/sdk/serpens.png" "/usr/share/applications/$app.desktop"
 
 smoke_home="$work/Installed app données"
 mkdir "$smoke_home"
@@ -92,5 +97,7 @@ check_roundtrip "$reports/installed.json"
 manifest=$(sha256sum "/opt/$app/manifest.json")
 jq -e --arg mode "$mode" --arg prefix "/opt/$app/runtime" --arg manifest "${manifest%% *}" '
     .status == "passed" and .host == "linux" and .mode == $mode and
-    .prefix == $prefix and .python == ($prefix + "/bin/python3") and .manifest_sha256 == $manifest
+    .prefix == $prefix and .python == ($prefix + "/bin/python3") and .manifest_sha256 == $manifest and
+    (.plugins | any(.id == "notes" and .distribution == "serpens-notes")) and
+    (.windows.main | keys | all(startswith("notes:") | not))
 ' "$reports/installed.json"

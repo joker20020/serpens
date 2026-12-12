@@ -17,10 +17,11 @@ uv venv --python /usr/bin/python3 --system-site-packages
 
 ## 用本地产物验证安装入口
 
-从 Serpens 源码仓库根目录构建一个 Python wheel 和两个 npm tarball。
+从 Serpens 源码仓库根目录构建框架 wheel、测试用 notes 插件 wheel 和两个 npm tarball。
 
 ```bash
 uv build --wheel --out-dir .artifacts/distribution
+uv build --wheel --out-dir .artifacts/distribution examples/plugins/notes
 npm pack ./packages/cli --pack-destination .artifacts/distribution
 npm pack ./packages/create-serpens --pack-destination .artifacts/distribution
 ```
@@ -34,11 +35,12 @@ npm install
 cd src-serpens
 uv sync
 cd ..
+npm run serpens -- plugin add "/path/to/serpens_notes-0.1.0-py3-none-any.whl"
 npm run serpens -- dev --verify
 npm run serpens build
 ```
 
-运行 `npm run serpens dev` 可以打开桌面窗口进行交互检查。`dev --verify` 会运行模板声明的自检，检查渲染、`app.ping` 回复及越权请求的拒绝结果。使用 `npm run serpens -- dev --verify --mode isolation` 和 `npm run serpens -- build --mode isolation` 验收 Isolation。npm CLI 默认将应用产物输出到项目根目录的 `.artifacts/dist/`。
+运行 `npm run serpens dev` 可以打开桌面窗口进行交互检查。`dev --verify` 会检查启动页图标加载、握手后收起、前端渲染、`app.ping` 回复及越权请求的拒绝结果。用 `npm run serpens doctor` 确认安装了 notes 插件，且主窗口仍只有模板授予的权限。使用 `npm run serpens -- dev --verify --mode isolation` 和 `npm run serpens -- build --mode isolation` 验收 Isolation。npm CLI 默认将应用产物输出到项目根目录的 `.artifacts/dist/`。
 
 单独验证 Python wheel 时，先在测试 Python 环境用 pip 安装 wheel，再用安装后的 `serpens init` 创建 `vanilla` 项目。进入项目的 `src-serpens/` 运行 `uv sync`，再运行 `uv run --no-sync python -m serpens dev --verify` 和 `uv run --no-sync python -m serpens build`。[通过 pip 安装](development.md#通过-pip-安装)
 

@@ -150,7 +150,13 @@ def main() -> int:
         from serpens.scaffold import main as initialize
 
         return initialize(sys.argv[2:])
-    parser = ArgumentParser(prog="serpens", epilog="Run serpens init --help to create a project.")
+    if sys.argv[1:2] == ["plugin"]:
+        from serpens.plugin_install import main as plugins
+
+        return plugins(sys.argv[2:], _target())
+    parser = ArgumentParser(
+        prog="serpens", epilog="Run serpens init --help or serpens plugin --help for more commands."
+    )
     parser.add_argument("action", choices=("dev", "doctor", "build"))
     parser.add_argument("--project", type=Path, default=Path.cwd())
     parser.add_argument("--mode", choices=("brownfield", "isolation"))

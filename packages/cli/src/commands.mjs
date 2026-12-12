@@ -91,6 +91,14 @@ function projectArguments(args, cwd) {
   return { project, mode, output: output && resolve(cwd, output), forwarded: args.filter((_, index) => !skip.has(index)) };
 }
 
+export function pluginArguments(args, { desktop, root, cwd }) {
+  return args.map((argument) => {
+    if (!argument.toLowerCase().endsWith(".whl")) return argument;
+    const candidates = [cwd, root, desktop].map((directory) => resolve(directory, argument));
+    return candidates.find((candidate) => existsSync(candidate)) ?? candidates[0];
+  });
+}
+
 export function runDesktop(action, args, cwd = process.cwd()) {
   const { project, mode, output, forwarded } = projectArguments(args, cwd);
   const { desktop, root } = findProject(project, cwd);
@@ -102,6 +110,11 @@ export function runDesktop(action, args, cwd = process.cwd()) {
       ? " For a new Ubuntu environment, first run uv venv --python /usr/bin/python3 --system-site-packages."
       : "";
     throw new Error(`Run uv sync in ${desktop} to prepare .venv and uv.lock.${ubuntu}`);
+  }
+  if (action === "plugin") {
+    execute(interpreter, ["-I", "-m", "serpens", action, ...pluginArguments(forwarded, { desktop, root, cwd })],
+      { cwd: desktop });
+    return;
   }
   if (action !== "doctor" && existsSync(join(root, "package.json"))) {
     const effectiveMode = mode ?? execute(interpreter, [

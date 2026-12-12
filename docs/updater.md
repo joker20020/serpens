@@ -4,14 +4,19 @@ Serpens Updater 是独立 wheel。应用启动后立即检查更新，默认每�
 
 ## 启用插件
 
-从 Serpens 仓库构建 wheel，并将产物安装到应用的 uv 环境。应用负责锁定所用的插件版本。
+从 Serpens 仓库构建 wheel。
 
 ```text
 uv build --wheel --out-dir .artifacts/wheels plugins/updater
-uv pip install --no-deps .artifacts/wheels/serpens_updater-0.1.0-py3-none-any.whl
 ```
 
-在应用的 `serpens.toml` 启用插件。
+在已运行 `uv sync` 的应用目录安装插件。将以下路径替换为 wheel 的实际路径。纯 Python 项目从 `src-serpens/` 运行 `uv run --no-sync serpens plugin add` 并传入同一 wheel。[插件安装与权限](plugins.md#通过-cli-安装)
+
+```text
+npm run serpens -- plugin add "/path/to/serpens_updater-0.1.0-py3-none-any.whl"
+```
+
+安装命令更新应用的 uv 依赖和锁文件，并在 `serpens.toml` 中启用插件。
 
 ```toml
 [plugins.updater]

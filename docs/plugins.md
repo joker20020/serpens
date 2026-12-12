@@ -6,6 +6,17 @@
 
 Serpens 从应用的 uv 环境发现已安装 wheel 的元数据。应用先选择插件发行包，能力表再决定哪些窗口可以调用其中的操作。下面以随仓库交付的 notes 插件为例。
 
+## 通过 CLI 安装
+
+在 `src-serpens/` 中完成首次 `uv sync` 后，可以用发行包名、版本约束或本地 wheel 安装插件。以下命令从 Vue 或 React 项目根目录运行。使用包名时，发行包应可从项目配置的 Python 包索引获取。
+
+```text
+npm run serpens -- plugin add "serpens-notes==0.1.0"
+npm run serpens -- plugin add "/path/to/serpens_notes-0.1.0-py3-none-any.whl"
+```
+
+纯 Python 项目可在 `src-serpens/` 中运行 `uv run --no-sync serpens plugin add "/path/to/serpens_notes-0.1.0-py3-none-any.whl"`。命令在由锁文件重建的临时环境中验证插件与应用的注册配置，因此应用入口依赖应在 `pyproject.toml` 中声明。验证通过后更新项目环境、`pyproject.toml`、`uv.lock` 和 `serpens.toml`。使用 `doctor` 检查发现结果，再按插件的权限说明为所需窗口修改 `capabilities.toml`。[权限与作用域](ipc-security.md)
+
 ## 在 wheel 中声明接口
 
 1. 在发行项目的 `pyproject.toml` 中登记入口点。组名为 `serpens.plugins`，入口名与插件 ID 相同，值指向创建插件实例的零参数工厂。
@@ -23,7 +34,7 @@ notes = "serpens_notes.plugin:create_plugin"
 
 工厂返回实现 `setup(ctx)` 的对象。在 setup 中用 `ctx.bind("notes.read", handler)` 绑定已声明的命令，用 `ctx.state` 保存本实例状态，用 `ctx.on_close(callback)` 登记清理。事件会根据描述注册。资源应在创建后立即登记清理，这样后续插件初始化失败时也能回收。框架按依赖顺序激活，全部成功后发布注册表，退出或回滚时逆序清理。[可运行的插件](../examples/plugins/notes/src/serpens_notes/plugin.py)
 
-在应用环境安装该 wheel，并在应用的 `serpens.toml` 中选择它。
+安装后，应用的 `serpens.toml` 声明启用的插件。
 
 ```toml
 [plugins.notes]
