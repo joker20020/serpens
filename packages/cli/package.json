@@ -1,0 +1,21 @@
+{
+  "name": "@serpens-app/cli",
+  "version": "0.1.0",
+  "description": "Build and run Serpens desktop projects from npm",
+  "type": "module",
+  "bin": {
+    "serpens": "./bin/serpens.mjs"
+  },
+  "files": ["bin", "src"],
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/joker20020/serpens.git",
+    "directory": "packages/cli"
+  },
+  "scripts": {
+    "test": "node --test"
+  }
+}

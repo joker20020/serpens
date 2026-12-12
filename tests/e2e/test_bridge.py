@@ -44,6 +44,15 @@ def test_command_event_and_unsubscribe(app):
     assert emit_change(app) == 0
 
 
+def test_windows_commands_start_before_navigation_completes(native_windows, tmp_path, monkeypatch):
+    from serpens.host.windows import Window
+
+    # WebView2 can finish parsing and running the SDK while waiting for page assets.
+    monkeypatch.setattr(Window, "navigated", lambda *_: None)
+    with native_windows.running(make_app(native_windows, EXAMPLE, tmp_path, native_windows.mode)) as host:
+        assert host.windows["main"].run("await window.test.read('personal')") == {"title": "Plan", "body": "Friday"}
+
+
 def test_window_and_scope_boundaries(app):
     main, settings = app.windows["main"], app.windows["settings"]
     assert settings.run("await window.test.read('personal')") == "PERMISSION_DENIED"

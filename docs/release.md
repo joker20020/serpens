@@ -6,15 +6,47 @@
 
 Windows 11 x64 需要 x64 WebView2Loader.dll、系统 WebView2 Evergreen Runtime 和 NSIS 编译器。用 `SERPENS_WEBVIEW2_LOADER` 和 `SERPENS_MAKENSIS` 指向构建机上的对应文件。Loader 随应用分发，目标机提供 WebView2 Runtime。
 
-Ubuntu 24.04 x86_64 使用系统 CPython 3.12 与发行版的 GI 绑定。以下命令从仓库根目录运行。
+Ubuntu 24.04 x86_64 使用系统 CPython 3.12 与发行版的 GI 绑定。运行系统依赖安装命令，再到生成应用的 `src-serpens/` 或 Serpens 源码仓库根目录创建对应的 Python 环境。
 
 ```bash
 sudo apt-get install python3-gi gir1.2-gtk-4.0 gir1.2-webkit-6.0 dpkg
 uv venv --python /usr/bin/python3 --system-site-packages
-uv sync --locked --python /usr/bin/python3
 ```
 
-对于笔记示例，按 [README](../README.md) 将 notes wheel 安装到该环境。要执行下面的安装包自检，还须在构建**之前**安装 NumPy，并在测试项目的 `[plugins.notes]` 启用 `process_commands = ["notes.read"]`。Ubuntu CI 使用 NumPy 2.2.6，Windows 本次验收使用 2.3.5。普通应用按自己的依赖清单构建。
+新应用首次通过 `uv sync` 同步依赖并生成 `uv.lock`，后续用 `uv sync --locked` 复现锁定的环境。Ubuntu 上如果 WebKitGTK 启动报告 `bwrap: setting up uid map: Permission denied`，可安装发行版的 `apparmor-profiles` 并用 `sudo apparmor_parser -r /usr/share/apparmor/extra-profiles/bwrap-userns-restrict` 加载 Bubblewrap 专用配置。
+
+## 用本地产物验证安装入口
+
+从 Serpens 源码仓库根目录构建一个 Python wheel 和两个 npm tarball。
+
+```bash
+uv build --wheel --out-dir .artifacts/distribution
+npm pack ./packages/cli --pack-destination .artifacts/distribution
+npm pack ./packages/create-serpens --pack-destination .artifacts/distribution
+```
+
+在源码仓库外的测试目录中创建应用。把下列命令中的绝对路径替换成刚生成的文件。通过本地脚手架 tarball 执行创建命令，同时为生成项目指定同批次的 CLI tarball 和 Python wheel。Ubuntu 用户在 `src-serpens/` 首次同步前执行 `uv venv --python /usr/bin/python3 --system-site-packages`。将 `vue` 改为 `react` 可验证另一种官方 Vite 模板。
+
+```bash
+npm exec --yes --package="/path/to/create-serpens-0.1.0.tgz" -- create-serpens my-app --template vue --npm-cli "/path/to/serpens-app-cli-0.1.0.tgz" --framework-wheel "/path/to/serpens_desktop-0.1.0-py3-none-any.whl"
+cd my-app
+npm install
+cd src-serpens
+uv sync
+cd ..
+npm run serpens -- dev --verify
+npm run serpens build
+```
+
+运行 `npm run serpens dev` 可以打开桌面窗口进行交互检查。`dev --verify` 会运行模板声明的自检，检查渲染、`app.ping` 回复及越权请求的拒绝结果。使用 `npm run serpens -- dev --verify --mode isolation` 和 `npm run serpens -- build --mode isolation` 验收 Isolation。npm CLI 默认将应用产物输出到项目根目录的 `.artifacts/dist/`。
+
+单独验证 Python wheel 时，先在测试 Python 环境用 pip 安装 wheel，再用安装后的 `serpens init` 创建 `vanilla` 项目。进入项目的 `src-serpens/` 运行 `uv sync`，再运行 `uv run --no-sync python -m serpens dev --verify` 和 `uv run --no-sync python -m serpens build`。[通过 pip 安装](development.md#通过-pip-安装)
+
+发布到公共注册表前，先检查版本、发行名和包属主。面向 npm 的脚手架通过 uv 获取相应的 Python 发行版，因此发布顺序为 PyPI wheel、npm CLI、npm 脚手架。首次公开发布时还需完成对应注册表的包和发布权限配置。
+
+## 构建笔记示例
+
+对于笔记示例，按[笔记插件示例](development.md#笔记插件示例)将 notes wheel 安装到仓库的 uv 环境。要执行下面的安装包自检，还须在构建前安装 NumPy，并在测试项目的 `[plugins.notes]` 启用 `process_commands = ["notes.read"]`。Ubuntu CI 使用 NumPy 2.2.6，Windows 基线验收使用 2.3.5。普通应用按自己的依赖清单构建。
 
 ```text
 uv run --locked python -m serpens doctor --project examples/notes
@@ -35,7 +67,15 @@ uv run --locked python -m serpens build --project examples/notes --mode brownfie
 
 ## 重跑验收
 
-**Windows。** 从仓库根目录按 README 的 Windows 验收命令运行契约测试和两组 WebView2 回归。准备两个版本的同模式笔记安装器后，用独立的测试账户运行以下驱动。此驱动需要该账户尚未安装 Serpens Notes，以便验证安装注册和卸载清理。
+**Windows。** 设置 x64 WebView2 Loader 路径，从源码仓库根目录运行契约测试和两组 WebView2 回归。
+
+```powershell
+uv run --locked pytest tests/contracts
+uv run --locked pytest tests/e2e --desktop=windows --ipc-mode=brownfield --acceptance-report=.artifacts/windows-brownfield.jsonl
+uv run --locked pytest tests/e2e --desktop=windows --ipc-mode=isolation --acceptance-report=.artifacts/windows-isolation.jsonl
+```
+
+准备两个版本的同模式笔记安装器后，用独立的测试账户运行以下驱动。此驱动需要该账户尚未安装 Serpens Notes，以便验证安装注册和卸载清理。
 
 ```powershell
 ./scripts/verify-windows-install.ps1 -Mode brownfield `
@@ -45,7 +85,7 @@ uv run --locked python -m serpens build --project examples/notes --mode brownfie
 
 将模式和两个包名同时改为 isolation 可复验另一组。驱动在含空格和中文的路径安装，清除开发 Python 的搜索路径与外部 Loader 配置，验证失败重装保护、升级保留用户数据以及卸载后的文件、快捷方式和注册表清理。[Windows 验收驱动](../scripts/verify-windows-install.ps1)
 
-**Ubuntu。** 准备 `dbus-daemon weston xvfb xauth` 后，在同一开发环境运行以下命令。驱动分别使用 Weston 的 Wayland 会话和 Xvfb 的 X11 会话，检查 GTK 实际打开的显示后端。Bubblewrap 被 AppArmor 拒绝时，按 README 的发行版配置步骤准备环境。
+**Ubuntu。** 准备 `dbus-daemon weston xvfb xauth` 后，在同一开发环境运行以下命令。驱动分别使用 Weston 的 Wayland 会话和 Xvfb 的 X11 会话，检查 GTK 实际打开的显示后端。Bubblewrap 被 AppArmor 拒绝时，按本文的构建前准备配置环境。
 
 ```bash
 for desktop in wayland x11; do

@@ -146,13 +146,20 @@ def installed_main(bundle):
 
 
 def main() -> int:
-    parser = ArgumentParser(prog="python -m serpens")
+    if sys.argv[1:2] == ["init"]:
+        from serpens.scaffold import main as initialize
+
+        return initialize(sys.argv[2:])
+    parser = ArgumentParser(prog="serpens", epilog="Run serpens init --help to create a project.")
     parser.add_argument("action", choices=("dev", "doctor", "build"))
     parser.add_argument("--project", type=Path, default=Path.cwd())
     parser.add_argument("--mode", choices=("brownfield", "isolation"))
     parser.add_argument("--format", choices=("bundle", "installer", "deb"))
     parser.add_argument("--output", type=Path, default=Path(".artifacts/dist"))
+    parser.add_argument("--verify", action="store_true", help="Run the app's native smoke check with dev")
     args = parser.parse_args()
+    if args.verify and args.action != "dev":
+        parser.error("--verify is only supported by dev")
     try:
         target = _target()
         config = ProjectConfig.load(args.project, mode=args.mode)
@@ -161,7 +168,7 @@ def main() -> int:
             python = environment / ("Scripts/python.exe" if target == "windows" else "bin/python")
             if not python.is_file():
                 raise ValueError(f"Create the project environment at {environment} with uv sync")
-            return subprocess.call([str(python), "-m", "serpens", *sys.argv[1:]])
+            return subprocess.call([str(python), "-I", "-m", "serpens", *sys.argv[1:]])
         app = load_app(config)
         plan = prepare_plugins(config, app, platform=target)
         loader = _loader()
@@ -183,7 +190,9 @@ def main() -> int:
             format = args.format or ("installer" if target == "windows" else "deb")
             print(build(config, plan, args.output, format, loader))
         else:
-            _launch(config, plan, app, config.root / ".serpens" / "desktop", loader)
+            report = _launch(config, plan, app, config.root / ".serpens" / "desktop", loader, verify=args.verify)
+            if args.verify:
+                print(json.dumps(report, ensure_ascii=True))
         return 0
     except (AttributeError, ImportError, OSError, TypeError, ValueError, TimeoutError) as error:
         _display_error(error)

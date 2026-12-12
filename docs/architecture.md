@@ -4,13 +4,13 @@
 
 本文面向框架实现者、应用开发者和插件作者。第 1–3 节定义宿主和平台边界，第 4–6 节描述调用、执行与交付，第 7–10 节定义公共概念、安全策略、插件协议和高级机制，第 11 节给出发布条件。文中的示例用于说明设计目标。当前可用的字段、调用方式及平台差异见 [应用开发](development.md)、[IPC 与权限](ipc-security.md) 和 [插件开发](plugins.md)。
 
-当前版本从模板中的本地 HTML 和 JavaScript 加载前端。下文讨论的开发服务器热更新、独立 TypeScript 包、自选基础解释器和额外动态库配置属于设计方向。默认构建路径已经使用开发项目的 uv 环境，应用作者可通过发行平台的原生包验证结果核对兼容性。
+Serpens 从本地 HTML 和 JavaScript 加载前端。Vue 和 React 项目由 npm CLI 构建静态资源并启动桌面宿主。开发服务器热更新、独立 TypeScript 包、自选基础解释器和额外动态库配置属于设计方向。应用作者可通过发行平台的原生包验证结果核对兼容性。
 
 ## 1. 目标与已确认的决策
 
-Serpens 让开发者用 Web 技术编写界面，用 Python 编写后端，并把应用交付给没有预装 Python 的用户。首版承诺支持 Windows 11 x64 和 Ubuntu 24.04 x86_64。Ubuntu 上的 Wayland 和 X11 均为正式验收目标。框架自行实现窗口宿主、平台适配、通信协议和生命周期。Windows 接入 WebView2，Linux 接入 WebKitGTK。框架后端全部用 Python 编写，可以使用底层原生库及其通用绑定。当前模板和示例直接交付 JavaScript ES 模块。
+Serpens 让开发者用 Web 技术编写界面，用 Python 编写后端，并把应用交付给没有预装 Python 的用户。首版承诺支持 Windows 11 x64 和 Ubuntu 24.04 x86_64。Ubuntu 上的 Wayland 和 X11 均为正式验收目标。框架自行实现窗口宿主、平台适配、通信协议和生命周期。Windows 接入 WebView2，Linux 接入 WebKitGTK。框架后端全部用 Python 编写，可以使用底层原生库及其通用绑定。Vue、React 和静态 HTML 模板共用 JavaScript IPC 桥。
 
-默认模板要求开发者创建项目虚拟环境。运行、调试和打包都选用这个环境，开发者在其中验证的解释器与已安装依赖构成发行输入。最终应用自带完整 CPython 环境。窗口宿主和业务代码默认共用一个 Python 核心进程，按需启动 Python 工作进程。以下 CLI、接口名和发行格式均为设计建议。
+运行、调试和打包都使用 `src-serpens/.venv`，开发者在其中验证的解释器与已安装依赖构成发行输入。最终应用自带完整 CPython 环境。窗口宿主和业务代码默认共用一个 Python 核心进程，按需启动 Python 工作进程。
 
 ### 路线选择
 
@@ -77,10 +77,10 @@ WebView 页面 B ─┘                      │
 ```toml
 [security.ipc]
 mode = "isolation"
-isolation_dir = "frontend-isolation/dist"
+isolation_dir = "frame"
 ```
 
-隔离目录独立于主前端产物，包含受信入口 index.html 和应用作者审阅的策略模块。构建器将入口与脚本打成自包含资源并记录哈希。dev 也从独立的本地资源加载隔离帧，主页面的热更新服务器只服务主前端。无效模式、资源缺失或策略加载失败时报告错误，保持业务桥关闭。只有显式选回 Brownfield 后才能使用直接路径。[Tauri Brownfield 配置](https://v2.tauri.app/concept/inter-process-communication/brownfield/) · [Tauri Isolation 的配置与平台限制](https://v2.tauri.app/concept/inter-process-communication/isolation/)
+隔离目录独立于主前端产物，包含受信入口 `index.html` 和应用作者审阅的策略模块。dev 和发行应用都从本地资源加载隔离帧。Vite 的主页面构建产物进入 `isolation/`，隔离策略仍从 `frame/` 加载。构建器将帧的入口与脚本打成自包含资源并记录哈希。无效模式、资源缺失或策略加载失败时报告错误，保持业务桥关闭。只有显式选回 Brownfield 后才能使用直接路径。[Tauri Brownfield 配置](https://v2.tauri.app/concept/inter-process-communication/brownfield/) · [Tauri Isolation 的配置与平台限制](https://v2.tauri.app/concept/inter-process-communication/isolation/)
 
 #### Brownfield 与 Isolation 的消息时序
 
@@ -187,9 +187,9 @@ const summary = await invoke("report.summary", { rows: [10, 20] })
 
 ## 6. 开发、构建与分发
 
-项目以 pyproject.toml 声明 Python 依赖，在 Serpens 配置中指定应用 ID、入口、窗口、命令授权和前端构建产物目录。开发者可用原生 HTML 或任意能输出静态资源的前端工具。建议提供 serpens dev、serpens build 和 serpens doctor 三个 CLI 入口。dev 可连显式配置的本机热更新源，build 固定加载包内资源。
+项目以 `src-serpens/pyproject.toml` 声明 Python 依赖，在 `serpens.toml` 中指定应用 ID、入口、窗口和命令授权。Python wheel 的发行名是 `serpens-desktop`，提供 `serpens init`、`dev`、`build` 和 `doctor`。npm 脚手架调用 wheel 中的模板生成器，npm CLI 使用开发者同步后的项目解释器执行同一套后端命令。Vite 的静态输出在构建后按 IPC 模式进入各自的本地资源目录。[安装与开发入口](development.md)
 
-**模板中的日常用法。** 在目标平台上用选定的 CPython 执行 `uv venv`（Ubuntu 桌面使用 `uv venv --python /usr/bin/python3 --system-site-packages`），用该环境安装应用依赖。模板的运行入口、IDE 调试配置、dev 和 build 共同指向项目根目录的 `.venv`。命令可以直接调用其中的解释器，无需先激活 shell。若环境缺失，入口显示创建命令；若 shell 激活了其他环境，仍使用本项目配置的解释器并显示其路径。构建时无须另填 Python 版本或维护第二份发布依赖列表。
+**模板中的日常用法。** 开发者在 `src-serpens/` 显式执行 `uv sync`，同步 `.venv` 并生成锁文件。Ubuntu 的桌面环境使用系统 CPython 和系统 GI 绑定，首次同步前用 `uv venv --python /usr/bin/python3 --system-site-packages` 创建。npm CLI 构建前端后使用项目解释器启动 Serpens。静态 HTML 模板可直接在 `src-serpens/` 运行 Python 命令。调试和构建沿用同一解释器和锁文件。
 
 1. **捕获实测环境。** build 调用该解释器读取版本、ABI、CPU、基础安装位置和实际安装目录。以环境中的包文件、原生扩展、分发元数据和包数据为输入，包括手工安装的包和开发工具。版本清单和内容哈希作为构建输出，用于核对和定位差异。默认路径不联网重新解析、升级或替换 Python 包。副本在暂存目录中组装，开发环境保持可继续调试。
 2. **转换为可搬移的私有运行时。** 标准 venv 引用基础 CPython，启动脚本也可能记录开发机绝对路径。构建器收集该基础安装的解释器、标准库及其扩展，合入虚拟环境实际安装的文件，生成指向交付环境的入口，并核对原生库依赖。对 editable 安装、指向项目外的 .pth 或符号链接、系统 site-packages 及无法搬移的基础安装，doctor 列出具体来源和处理方式。项目自身的源码按项目入口随包交付；其他外部来源需显式纳入或转换为可分发的包。遇到无法收集的依赖，构建报出具体缺项。[Python 虚拟环境的路径与可移植性](https://docs.python.org/3/library/venv.html#how-venvs-work)
@@ -253,7 +253,7 @@ deny = ["private"]
 
 ### 8.4 Web 内容与审计
 
-配置中的 `origin = "app"` 是宿主计算的逻辑来源。生产模式只将包内资源的已提交顶层文档映射到 app。开发模式还可将显式指定的本机开发服务器映射到 app，匹配时核对协议、主机及端口。开发服务器的重定向目标须重新匹配。这样同一份窗口能力文件可用于 dev 和发行产物。
+配置中的 `origin = "app"` 是宿主计算的逻辑来源。开发与生产均将本地资源的已提交顶层文档映射到 app，共用一份窗口能力文件。开发服务器接入的设计要求是显式匹配协议、主机和端口，并对重定向目标重新校验。
 
 生产静态资源采用清单索引，从逻辑 URL 映射到已构建文件。发行 CSP 仅允许声明的本地脚本和样式，限制连接目的地，禁用对象嵌入。Brownfield 禁用子框架。Isolation 的顶层 CSP 只放行专用隔离来源，并由宿主验证具体帧实例和生命周期；隔离文档使用独立 CSP，仅加载构建清单内的策略，禁止外部网络、嵌套帧和顶层导航。策略异常、认证通道失效或无法确认帧身份时停止处理请求。适配器必须验证策略实际生效，并拦截顶层导航、新窗口、下载和设备权限请求。开发模式可以为主前端的本机服务器及热更新连接单独授权。生产打包时排除开发来源与调试开关。授权拒绝和插件故障记录请求 ID、窗口标签、操作名与错误码，默认省略业务载荷和凭据。
 
@@ -281,7 +281,7 @@ distribution = "serpens-notes"
 enabled = true
 
 [security]
-capabilities = ["capabilities/main-notes.toml"]
+capabilities = "capabilities.toml"
 ```
 
 插件安装在项目 .venv 后还需经应用启用。构建校验声明的发行包、入口 ID 和描述文件属于同一分发。已安装但未启用的插件不会因枚举入口而执行。项目仍按第 6 节捕获实际环境。插件的 Python 依赖由开发者在该环境安装和调试；可选 JS 包由应用前端构建并随静态资源交付。[Python 入口点规范](https://packaging.python.org/en/latest/specifications/entry-points/) · [Tauri 插件开发](https://v2.tauri.app/develop/plugins/)

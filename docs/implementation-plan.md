@@ -40,7 +40,7 @@
 | `examples/notes/sdk/bridge.js`、`examples/notes/frame/frame.js` | invoke、listen、取消与握手；独立构建的隔离策略。 |
 | `examples/notes/`、`tests/e2e/`、`tests/contracts/` | 双窗口示例、真实宿主测试和可独立运行的协议／权限测试。 |
 | `src/serpens/runtime.py`、`resources.py`、`plugins.py`、`worker.py`（同目录） | 状态与调度、资源所有权、插件生命周期、工作进程管理。 |
-| `src/serpens/__main__.py`、`src/serpens/bundle.py`、`templates/desktop/` | dev、doctor、build、默认模板和两端发行物。 |
+| `src/serpens/__main__.py`、`src/serpens/bundle.py`、`src/serpens/templates/` | init、dev、doctor、build、默认模板和两端发行物。 |
 
 ## 六组验证环境与取证
 

@@ -1,0 +1,105 @@
+name: Distribution acceptance
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  artifacts:
+    name: Build the wheel and npm archives
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: latest-known
+      - name: Pack the Python and npm distributions
+        run: |
+          archives="$RUNNER_TEMP/serpens-distribution"
+          mkdir -p "$archives"
+          uv build --wheel --out-dir "$archives"
+          npm pack ./packages/create-serpens --pack-destination "$archives"
+          npm pack ./packages/cli --pack-destination "$archives"
+          cp .github/scripts/{run-distribution-acceptance,run-ubuntu-desktop,run-with-diagnostics}.sh "$archives"
+          cd "$archives"
+          sha256sum -- *.whl *.tgz > SHA256SUMS
+      - uses: actions/upload-artifact@v7
+        with:
+          name: serpens-distribution
+          path: ${{ runner.temp }}/serpens-distribution/
+          if-no-files-found: error
+
+  smoke:
+    name: ${{ matrix.entry }} / ${{ matrix.template }} / ${{ matrix.desktop }} / ${{ matrix.mode }}
+    needs: artifacts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - entry: npm
+            template: vue
+            desktop: wayland
+            mode: brownfield
+          - entry: npm
+            template: react
+            desktop: x11
+            mode: isolation
+          - entry: pip
+            template: vanilla
+            desktop: x11
+            mode: brownfield
+    env:
+      TEMPLATE: ${{ matrix.template }}
+      DESKTOP: ${{ matrix.desktop }}
+      IPC_MODE: ${{ matrix.mode }}
+      PYTHONFAULTHANDLER: 1
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: serpens-distribution
+          path: ${{ runner.temp }}/serpens-distribution
+      - uses: actions/setup-node@v6
+        if: matrix.entry == 'npm'
+        with:
+          node-version: '24'
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: latest-known
+      - name: Install Ubuntu GTK and display servers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            python3-gi gir1.2-gtk-4.0 gir1.2-webkit-6.0 dbus-daemon weston xvfb xauth apparmor-profiles
+      - name: Prepare the WebKitGTK sandbox
+        run: |
+          sysctl kernel.apparmor_restrict_unprivileged_userns
+          sudo apparmor_parser -r /usr/share/apparmor/extra-profiles/bwrap-userns-restrict
+          bash "$RUNNER_TEMP/serpens-distribution/run-with-diagnostics.sh" "$RUNNER_TEMP/serpens-reports/sandbox.log" \
+            bwrap --unshare-user --unshare-net --ro-bind / / --proc /proc --dev /dev \
+              -- /bin/cat /proc/self/attr/current
+      - name: Scaffold, run, build, and verify the installed app
+        run: |
+          archives="$RUNNER_TEMP/serpens-distribution"
+          cd "$archives"
+          sha256sum -c SHA256SUMS
+          bash "$archives/run-distribution-acceptance.sh" "$archives" "$RUNNER_TEMP/serpens-reports" \
+            "$TEMPLATE" "$DESKTOP" "$IPC_MODE"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: distribution-${{ matrix.entry }}-${{ matrix.template }}-${{ matrix.desktop }}-${{ matrix.mode }}
+          path: ${{ runner.temp }}/serpens-reports/
+          compression-level: 0

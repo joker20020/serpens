@@ -1,0 +1,8 @@
+[[capabilities]]
+windows = ["main"]
+platforms = ["windows", "linux"]
+origin = "app"
+
+[[capabilities.grants]]
+permission = "app:ping"
+allow = ["desktop"]

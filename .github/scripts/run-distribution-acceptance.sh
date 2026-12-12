@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+archives=${1:?Pass the absolute archive directory.}
+reports=${2:?Pass the absolute reporting directory.}
+template=${3:?Pass vue, react, or vanilla.}
+desktop=${4:?Pass wayland or x11.}
+mode=${5:?Pass brownfield or isolation.}
+
+shopt -s nullglob
+wheels=("$archives"/serpens_desktop-*.whl)
+generators=("$archives"/create-serpens-*.tgz)
+cli_archives=("$archives"/serpens-app-cli-*.tgz)
+if (( ${#wheels[@]} != 1 || ${#generators[@]} != 1 || ${#cli_archives[@]} != 1 )); then
+    echo "Expected one framework wheel, generator archive, and CLI archive." >&2
+    exit 1
+fi
+
+logged() {
+    local phase=$1
+    shift
+    bash "$archives/run-with-diagnostics.sh" "$reports/$phase.log" "$@"
+}
+
+check_roundtrip() {
+    jq -e --arg desktop "$desktop" '
+        .desktop == $desktop and (.engine | type == "string" and length > 0) and
+        .checks.rendered == true and .checks.message == "Hello, Serpens!" and
+        .checks.denied == "PERMISSION_DENIED"
+    ' "$1"
+}
+
+mkdir -p "$reports"
+work=$(mktemp -d "$RUNNER_TEMP/serpens-distribution-smoke.XXXXXX")
+cd "$work"
+app="serpens-artifact-$template"
+if [[ "$template" == vanilla ]]; then
+    uv venv --seed --python /usr/bin/python3 "$work/bootstrap"
+    logged pip-install "$work/bootstrap/bin/python" -m pip install "${wheels[0]}"
+    logged scaffold "$work/bootstrap/bin/serpens" init "$app" --template vanilla \
+        --framework-wheel "${wheels[0]}"
+else
+    logged scaffold npm exec --yes --package="${generators[0]}" -- create-serpens "$app" \
+        --template "$template" --framework-wheel "${wheels[0]}" --npm-cli "${cli_archives[0]}"
+fi
+
+cd "$app"
+(
+    cd src-serpens
+    test ! -e .venv
+    test ! -e uv.lock
+    logged venv uv venv --python /usr/bin/python3 --system-site-packages
+    logged uv-sync uv sync --python /usr/bin/python3
+)
+
+if [[ "$template" == vanilla ]]; then
+    cd src-serpens
+    driver=(uv run --locked python -m serpens)
+else
+    logged npm-install npm install --no-audit --no-fund
+    driver=(npm run serpens --)
+fi
+
+logged dev bash "$archives/run-ubuntu-desktop.sh" "$desktop" \
+    timeout 180s "${driver[@]}" dev --verify --mode "$mode"
+jq -nR '
+    [inputs | fromjson? | select(type == "object" and has("checks"))]
+    | if length == 1 then .[0] else error("Expected one development verification report") end
+' "$reports/dev.log" > "$reports/dev.json"
+check_roundtrip "$reports/dev.json"
+
+logged build "${driver[@]}" build --mode "$mode"
+packages=(.artifacts/dist/"$app"-*-"$mode"-amd64.deb)
+if (( ${#packages[@]} != 1 )); then
+    echo "Expected one generated Ubuntu package for $app in $mode." >&2
+    exit 1
+fi
+package="$reports/${packages[0]##*/}"
+cp -- "${packages[0]}" "$package"
+(cd "$reports" && sha256sum -- "${package##*/}" > package.sha256)
+test "$(dpkg-deb --field "$package" Package)" = "$app"
+logged install sudo apt-get install -y --no-install-recommends "$package"
+
+smoke_home="$work/Installed app données"
+mkdir "$smoke_home"
+cd "$smoke_home"
+logged installed sudo unshare --net -- runuser -u "$(id -un)" -- env -i \
+    PATH=/usr/bin:/bin LANG=C.UTF-8 HOME="$smoke_home" \
+    bash "$archives/run-ubuntu-desktop.sh" "$desktop" \
+    timeout 90s "/usr/bin/$app" --verify --report "$reports/installed.json"
+check_roundtrip "$reports/installed.json"
+manifest=$(sha256sum "/opt/$app/manifest.json")
+jq -e --arg mode "$mode" --arg prefix "/opt/$app/runtime" --arg manifest "${manifest%% *}" '
+    .status == "passed" and .host == "linux" and .mode == $mode and
+    .prefix == $prefix and .python == ($prefix + "/bin/python3") and .manifest_sha256 == $manifest
+' "$reports/installed.json"

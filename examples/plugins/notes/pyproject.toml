@@ -2,7 +2,7 @@
 name = "serpens-notes"
 version = "0.1.0"
 requires-python = ">=3.11"
-dependencies = ["serpens>=0.1.0"]
+dependencies = ["serpens-desktop>=0.1.0"]
 
 [project.entry-points."serpens.plugins"]
 notes = "serpens_notes.plugin:create_plugin"

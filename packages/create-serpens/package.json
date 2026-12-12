@@ -1,0 +1,21 @@
+{
+  "name": "create-serpens",
+  "version": "0.1.0",
+  "description": "Create a Serpens desktop application from the published Python templates",
+  "type": "module",
+  "bin": {
+    "create-serpens": "./bin/create-serpens.mjs"
+  },
+  "files": ["bin", "src"],
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/joker20020/serpens.git",
+    "directory": "packages/create-serpens"
+  },
+  "scripts": {
+    "test": "node --test"
+  }
+}

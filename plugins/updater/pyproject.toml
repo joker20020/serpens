@@ -2,7 +2,7 @@
 name = "serpens-updater"
 version = "0.1.0"
 requires-python = ">=3.11"
-dependencies = ["serpens>=0.1.0", "cryptography>=45"]
+dependencies = ["serpens-desktop>=0.1.0", "cryptography>=45"]
 
 [project.entry-points."serpens.plugins"]
 updater = "serpens_updater.plugin:create_plugin"

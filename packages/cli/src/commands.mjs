@@ -1,0 +1,119 @@
+import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
+import { parseArgs } from "node:util";
+import { stageAssets } from "./assets.mjs";
+
+export function execute(command, args, { cwd, env = process.env, capture = false } = {}) {
+  const result = spawnSync(command, args, {
+    cwd,
+    env,
+    encoding: "utf8",
+    stdio: capture ? ["inherit", "pipe", "inherit"] : "inherit",
+  });
+  if (result.error?.code === "ENOENT" && command === "uv") {
+    throw new Error("uv is required. Install it from https://docs.astral.sh/uv/getting-started/installation/.");
+  }
+  if (result.error) throw result.error;
+  if (result.status !== 0) {
+    const error = new Error(`${command} exited with ${result.signal ?? result.status}.`);
+    error.exitCode = result.status ?? (result.signal === "SIGINT" ? 130 : 1);
+    throw error;
+  }
+  return result.stdout;
+}
+
+function projectAt(path) {
+  if (existsSync(join(path, "src-serpens", "serpens.toml"))) {
+    return { desktop: realpathSync(join(path, "src-serpens")), root: path };
+  }
+  if (existsSync(join(path, "serpens.toml"))) {
+    return { desktop: realpathSync(path), root: basename(path) === "src-serpens" ? dirname(path) : path };
+  }
+  return null;
+}
+
+function findProject(explicit, cwd) {
+  if (explicit) {
+    const result = projectAt(resolve(cwd, explicit));
+    if (result) return result;
+    throw new Error(`No Serpens project at ${resolve(cwd, explicit)}.`);
+  }
+  for (let path = cwd; ; path = dirname(path)) {
+    const result = projectAt(path);
+    if (result) return result;
+    if (path === dirname(path)) {
+      throw new Error("No Serpens project found. Run this command in a project or pass --project.");
+    }
+  }
+}
+
+function buildFrontend(root) {
+  const metadata = JSON.parse(readFileSync(join(root, "package.json"), "utf8").replace(/^\uFEFF/, ""));
+  if (!metadata.scripts?.build) {
+    throw new Error("package.json needs a build script that generates dist/index.html.");
+  }
+  if (process.env.npm_execpath?.endsWith("npm-cli.js")) {
+    execute(process.execPath, [process.env.npm_execpath, "run", "build"], { cwd: root });
+  } else if (process.platform === "win32") {
+    // The Windows command is constant. Paths go through cwd, and arguments never enter the shell.
+    execute(process.env.ComSpec ?? "cmd.exe", ["/d", "/s", "/c", "npm.cmd run build"], { cwd: root });
+  } else {
+    execute("npm", ["run", "build"], { cwd: root });
+  }
+}
+
+function projectArguments(args, cwd) {
+  const parsed = parseArgs({
+    args,
+    strict: false,
+    allowPositionals: true,
+    tokens: true,
+    options: {
+      project: { type: "string" },
+      mode: { type: "string" },
+      output: { type: "string" },
+    },
+  });
+  const skip = new Set();
+  for (const token of parsed.tokens) {
+    if (token.kind !== "option" || !["project", "output"].includes(token.name)) continue;
+    if (!token.value || token.value.startsWith("--")) {
+      throw new Error(`--${token.name} requires a path.`);
+    }
+    skip.add(token.index);
+    if (!token.inlineValue) skip.add(token.index + 1);
+  }
+  const { project, mode, output } = parsed.values;
+  if (mode !== undefined && mode !== "brownfield" && mode !== "isolation") {
+    throw new Error("--mode must be brownfield or isolation.");
+  }
+  return { project, mode, output: output && resolve(cwd, output), forwarded: args.filter((_, index) => !skip.has(index)) };
+}
+
+export function runDesktop(action, args, cwd = process.cwd()) {
+  const { project, mode, output, forwarded } = projectArguments(args, cwd);
+  const { desktop, root } = findProject(project, cwd);
+  const interpreter = join(desktop, ".venv", ...(
+    process.platform === "win32" ? ["Scripts", "python.exe"] : ["bin", "python"]
+  ));
+  if (!existsSync(interpreter) || !existsSync(join(desktop, "uv.lock"))) {
+    const ubuntu = process.platform === "linux"
+      ? " For a new Ubuntu environment, first run uv venv --python /usr/bin/python3 --system-site-packages."
+      : "";
+    throw new Error(`Run uv sync in ${desktop} to prepare .venv and uv.lock.${ubuntu}`);
+  }
+  if (action !== "doctor" && existsSync(join(root, "package.json"))) {
+    const effectiveMode = mode ?? execute(interpreter, [
+      "-I",
+      "-c",
+      "from pathlib import Path; from serpens.config import ProjectConfig; print(ProjectConfig.load(Path.cwd()).mode)",
+    ], { cwd: desktop, capture: true }).trim();
+    buildFrontend(root);
+    stageAssets(join(root, "dist"), desktop, effectiveMode);
+  }
+  if (action === "build" || output) {
+    forwarded.push("--output", output ?? join(root, ".artifacts", "dist"));
+  }
+  execute(interpreter, ["-I", "-m", "serpens", action, ...forwarded], { cwd: desktop });
+}

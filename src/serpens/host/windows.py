@@ -278,6 +278,7 @@ class Window:
         self.listen(self.view, 44, "d4c185fe-c81c-4989-97af-2d3fa7ab5651", self.block_new_window)
         self.listen(self.view, 23, "15e1c6a3-c72a-4df3-91d7-d097fbec6bfd", self.block_permission)
         self.view4 = query(self.view, ICORE4)
+        self.listen(self.view4, 64, "4bac7e9c-199e-49ed-87ed-249303acf019", self.document_loaded)
         self.listen(self.view4, 73, "38059770-9baa-11eb-a8b3-0242ac130003", self.frame_created)
         self.update_bounds()
         if self.app.mode == "isolation":
@@ -364,7 +365,12 @@ class Window:
         self.navigation = output(args, 9, c.c_uint64)
 
     def navigated(self, _, args):
-        if not output(args, 3, w.BOOL) or output(args, 5, c.c_uint64) != self.navigation:
+        if output(args, 5, c.c_uint64) == self.navigation and not output(args, 3, w.BOOL):
+            self.revoke_session()
+
+    def document_loaded(self, _, args):
+        # The document can run the bridge while subresources still hold the load event.
+        if self.session is not None or output(args, 3, c.c_uint64) != self.navigation:
             return
         if string(self.view, 4) != APP_URL:
             return

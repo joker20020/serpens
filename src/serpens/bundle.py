@@ -13,9 +13,11 @@ import sys
 import sysconfig
 import tempfile
 
+from serpens._files import publish_directory
+
 
 _local = {".git", ".venv", ".serpens", ".artifacts", ".pytest_cache", "__pycache__"}
-_serpens_pth = "_editable_impl_serpens.pth"
+_serpens_pth = {"_editable_impl_serpens.pth", "_editable_impl_serpens_desktop.pth"}
 _launcher = """from pathlib import Path
 import site
 import sys
@@ -50,7 +52,7 @@ def copy_project(source, target, *, omit=None):
 
 def check_site(site):
     for pth in sorted(site.glob("*.pth")):
-        if pth.name == _serpens_pth:
+        if pth.name in _serpens_pth:
             continue
         for line in pth.read_text(encoding="utf-8-sig").splitlines():
             line = line.strip()
@@ -72,7 +74,7 @@ def check_site(site):
     for dist in sorted(site.glob("*.dist-info")):
         marker = dist / "direct_url.json"
         if marker.is_file() and json.loads(marker.read_text(encoding="utf-8")).get("dir_info", {}).get("editable"):
-            if dist.name.lower().split("-", 1)[0] != "serpens":
+            if dist.name.lower().split("-", 1)[0] not in {"serpens", "serpens_desktop"}:
                 raise ValueError(f"Editable dependency {dist.name}: install a wheel in the selected environment")
 
 
@@ -120,8 +122,8 @@ def _runtime(destination, site, system):
         library = destination / "lib" / "python3.12"
     _copy(stdlib, library, exclude={"site-packages", "dist-packages", "__pycache__"}, check_links=False)
     target_site = library / "site-packages"
-    _copy(site, target_site, exclude={_serpens_pth, "__pycache__"})
-    if (site / _serpens_pth).exists():
+    _copy(site, target_site, exclude=_serpens_pth | {"__pycache__"})
+    if any((site / filename).is_file() for filename in _serpens_pth):
         _copy(Path(__file__).parent, target_site / "serpens", exclude={"__pycache__"})
     for marker in target_site.glob("*.dist-info/direct_url.json"):
         marker.unlink()  # Install origins may contain build-machine paths.
@@ -175,9 +177,7 @@ def build(config, plan, output, format, loader):
         stage(config, plan, bundle, loader=loader, omit=output)
         if format == "bundle":
             destination = output / name
-            if destination.exists():
-                raise FileExistsError(f"Bundle already exists at {destination}")
-            bundle.rename(destination)
+            publish_directory(bundle, destination)
             return destination
         if sys.platform == "win32" and format == "installer":
             from serpens.build_windows import build_installer
