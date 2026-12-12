@@ -9,7 +9,12 @@ export GSK_RENDERER=cairo LIBGL_ALWAYS_SOFTWARE=1
 case "$desktop" in
     x11)
         unset WAYLAND_DISPLAY WAYLAND_SOCKET
-        exec dbus-run-session -- xvfb-run --auto-servernum \
+        # A desktop session provides this for WebKit's D-Bus proxy socket.
+        # Keep the pathname short even when an offline test overrides HOME.
+        runtime_dir=$(mktemp -d /tmp/serpens-x11.XXXXXX)
+        export XDG_RUNTIME_DIR="$runtime_dir"
+        trap 'rm -rf -- "$runtime_dir"' EXIT
+        dbus-run-session -- xvfb-run --auto-servernum \
             --server-args="-screen 0 1280x800x24 -nolisten tcp" "$@"
         ;;
     wayland)
