@@ -35,6 +35,13 @@ def test_vite_project_preserves_official_frontend_and_uses_local_packages(tmp_pa
     assert config.mode == "brownfield"
     assert config.environment() == desktop / ".venv"
     assert config.isolation_dir.joinpath("frame.js").is_file()
+    assert config.title == "Desktop Sample"
+    assert config.windows_icon == desktop / "icons/serpens.ico"
+    assert config.linux_icon == desktop / "sdk/serpens.png"
+    assert config.windows_icon.read_bytes().startswith(b"\0\0\1\0")
+    assert config.linux_icon.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+    assert 'id="serpens-startup"' in (desktop / "sdk/startup.html").read_text(encoding="utf-8")
+    assert (desktop / "sdk/startup.css").is_file()
     assert project["project"]["dependencies"][0].startswith("serpens-desktop==")
     assert Path(project["tool"]["uv"]["sources"]["serpens-desktop"]["path"]) == wheel
     assert package["scripts"]["serpens"] == "serpens"
@@ -59,6 +66,10 @@ def test_vanilla_scaffold_can_run_both_modes_without_a_frontend_build(tmp_path, 
     assert "frame-src 'none'" in brownfield
     assert "frame-src https://isolation.serpens.invalid" in isolation
     assert "https://sdk.serpens.invalid/desktop.js" in brownfield
+    for html in (brownfield, isolation):
+        assert 'id="serpens-startup"' in html
+        assert 'href="https://sdk.serpens.invalid/startup.css"' in html
+        assert "img-src https://sdk.serpens.invalid" in html
     assert not (destination / "package.json").exists()
     assert not (desktop / ".venv").exists()
     assert not (desktop / "uv.lock").exists()

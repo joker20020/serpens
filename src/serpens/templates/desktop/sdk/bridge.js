@@ -9,6 +9,8 @@ export class Bridge {
   #listeners = new Map();
   #ready = false;
   #waiting = new Set();
+  #markReady;
+  ready = new Promise((resolve) => { this.#markReady = resolve; });
 
   constructor() {
     this.#native.addEventListener("message", ({ data }) => {
@@ -19,6 +21,7 @@ export class Bridge {
       if (data?.session !== this.#session) return;
       if (data.type === "ready") {
         this.#ready = true;
+        this.#markReady();
         for (const dispatch of this.#waiting) dispatch();
         this.#waiting.clear();
       }

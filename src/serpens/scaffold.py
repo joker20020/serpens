@@ -41,7 +41,7 @@ def _copy_template(source, destination: Path) -> None:
             target.write_bytes(item.read_bytes())
 
 
-def _desktop(root, templates, app_id, version, wheel):
+def _desktop(root, templates, app_id, title, version, wheel):
     _copy_template(templates.joinpath("desktop"), root)
     (root / ".gitignore").write_text(_DESKTOP_IGNORES, encoding="utf-8")
     project_name = f"{app_id}-app" if app_id == DISTRIBUTION else app_id
@@ -54,7 +54,9 @@ def _desktop(root, templates, app_id, version, wheel):
     (root / "pyproject.toml").write_text(project, encoding="utf-8")
     (root / "serpens.toml").write_text(
         f'[app]\nid = "{app_id}"\nversion = "0.1.0"\nentry = "app:create_app"\n'
-        'verify = "app:verify_roundtrip"\nwindows = ["main"]\n',
+        f'title = {json.dumps(title, ensure_ascii=False)}\n'
+        'verify = "app:verify_roundtrip"\nwindows = ["main"]\n'
+        '\n[app.icon]\nwindows = "icons/serpens.ico"\nlinux = "sdk/serpens.png"\n',
         encoding="utf-8",
     )
 
@@ -75,6 +77,8 @@ def _frontend(root, templates, template, app_id, cli):
             "\n## Run the desktop app\n\n" + _ENVIRONMENT_HELP
             + "From the project root, run `npm install` and `npm run serpens dev`.\n"
             + "Run `npm run serpens build` to package the desktop app.\n"
+            + "Edit `src-serpens/sdk/startup.html` and `startup.css` to customize the desktop startup page.\n"
+            + "Run `npm run serpens -- plugin add <name-or-wheel>` to install a Serpens plugin.\n"
         )
 
 
@@ -107,13 +111,20 @@ def create_project(directory: Path, *, template: str, desktop_only: bool,
     with tempfile.TemporaryDirectory(prefix=".serpens-init-", dir=target.parent) as temporary:
         staged = Path(temporary) / "project"
         desktop = staged if desktop_only else staged / "src-serpens"
-        _desktop(desktop, templates, app_id, version, wheel)
+        _desktop(desktop, templates, app_id, directory.name, version, wheel)
         if not desktop_only:
             if template == "vanilla":
                 _copy_template(templates.joinpath("vanilla"), desktop)
+                startup = (desktop / "sdk/startup.html").read_text(encoding="utf-8")
+                for mode in ("brownfield", "isolation"):
+                    index = desktop / mode / "index.html"
+                    html = index.read_text(encoding="utf-8")
+                    index.write_text(html.replace("<!-- serpens-startup -->", startup.rstrip()), encoding="utf-8")
                 (staged / "README.md").write_text(
                     f"# {app_id}\n\n" + _ENVIRONMENT_HELP
-                    + "From `src-serpens/`, run `uv run --locked python -m serpens dev` to open the app.\n",
+                    + "From `src-serpens/`, run `uv run --no-sync serpens dev` to open the app.\n"
+                    + "Edit the startup markup in `brownfield/index.html` and `isolation/index.html`.\n"
+                    + "Run `uv run --no-sync serpens plugin add <name-or-wheel>` to install a Serpens plugin.\n",
                     encoding="utf-8",
                 )
             else:

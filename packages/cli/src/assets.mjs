@@ -6,17 +6,18 @@ import { join } from "node:path";
 
 const marker = ".serpens-generated";
 
-function withBridge(html, mode) {
+function withBridge(html, mode, startup) {
   const head = /<head(?:\s[^>]*)?>/i;
   if (!head.test(html)) {
     throw new Error("The built index.html needs a <head> element.");
   }
   const frames = mode === "isolation" ? "https://isolation.serpens.invalid" : "'none'";
+  const startupOrigin = startup ? " https://sdk.serpens.invalid" : "";
   const policy = [
     "default-src 'none'",
     "script-src 'self' https://sdk.serpens.invalid",
-    "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data:",
+    `style-src 'self' 'unsafe-inline'${startupOrigin}`,
+    `img-src 'self' data:${startupOrigin}`,
     "font-src 'self' data:",
     `frame-src ${frames}`,
     "base-uri 'none'",
@@ -26,6 +27,14 @@ function withBridge(html, mode) {
     `<meta http-equiv="Content-Security-Policy" content="${policy}">`,
     '<script type="module" src="https://sdk.serpens.invalid/desktop.js"></script>',
   ];
+  if (startup) {
+    const body = /<body(?:\s[^>]*)?>/i;
+    const markup = `\n${startup.trim()}\n`;
+    html = body.test(html)
+      ? html.replace(body, (tag) => tag + markup)
+      : html.replace(/\s*(?:<\/html\s*>)?$/i, (end) => markup + end);
+    additions.splice(1, 0, '<link rel="stylesheet" href="https://sdk.serpens.invalid/startup.css">');
+  }
   return html.replace(head, (tag) => `${tag}\n    ${additions.join("\n    ")}`);
 }
 
@@ -46,7 +55,8 @@ export function stageAssets(dist, desktop, mode) {
   if (!existsSync(index)) {
     throw new Error(`Missing ${index}. Configure the frontend build to write dist/index.html.`);
   }
-  const html = withBridge(readFileSync(index, "utf8"), mode);
+  const startup = join(root, "sdk", "startup.html");
+  const html = withBridge(readFileSync(index, "utf8"), mode, existsSync(startup) ? readFileSync(startup, "utf8") : "");
   const temporary = mkdtempSync(join(root, ".serpens-assets-"));
   const next = join(temporary, "next");
   const backup = join(temporary, "previous");

@@ -8,6 +8,18 @@ Object.defineProperty(window, "serpens", {
   }),
 });
 
+const startup = document.querySelector("#serpens-startup");
+if (startup) {
+  const timeout = setTimeout(() => {
+    const status = startup.querySelector("[role=status]");
+    if (status) status.textContent = "The desktop connection is taking longer than expected.";
+  }, 10000);
+  bridge.ready.then(() => {
+    clearTimeout(timeout);
+    startup.hidden = true;
+  });
+}
+
 const status = document.querySelector("#serpens-status");
 if (status) {
   window.serpens.invoke("app.ping", { scope: "desktop", name: "Serpens" })

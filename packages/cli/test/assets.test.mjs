@@ -41,6 +41,24 @@ test("stages the official frontend output with the current mode policy and share
   );
 });
 
+test("stages the shared startup page and permits its SDK resources in both modes", (t) => {
+  const { dist, desktop, html } = frontendFixture(t);
+  const sdk = join(desktop, "sdk");
+  mkdirSync(sdk);
+  const startup = '<aside id="serpens-startup"><img src="https://sdk.serpens.invalid/serpens.png"></aside>';
+  writeFileSync(join(sdk, "startup.html"), startup);
+  for (const mode of ["brownfield", "isolation"]) {
+    stageAssets(dist, desktop, mode);
+    const staged = readFileSync(join(desktop, mode, "index.html"), "utf8");
+    assert.ok(staged.includes(`<body>\n${startup}`));
+    assert.match(staged, /href="https:\/\/sdk\.serpens\.invalid\/startup\.css"/);
+    assert.match(staged, /style-src 'self' 'unsafe-inline' https:\/\/sdk\.serpens\.invalid/);
+    assert.match(staged, /img-src 'self' data: https:\/\/sdk\.serpens\.invalid/);
+    assert.match(staged, /<div id="app"><\/div>/);
+  }
+  assert.equal(readFileSync(join(dist, "index.html"), "utf8"), html);
+});
+
 test("preserves handwritten mode assets and leaves a previous build usable on failure", (t) => {
   const { dist, desktop } = frontendFixture(t);
   const handwritten = join(desktop, "isolation");

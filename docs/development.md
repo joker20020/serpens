@@ -10,7 +10,7 @@ Serpens 提供 Vue、React 和静态 HTML 模板。脚手架生成项目文件�
 | `react` | Vite 官方 React + TypeScript 默认模板 | `npm run serpens dev` |
 | `vanilla` | 随 Serpens 提供的本地 HTML 和 JavaScript | 在 `src-serpens/` 运行 `uv run --no-sync python -m serpens dev` |
 
-Vue 和 React 保留默认模板的页面、样式和组件。桌面 CLI 在启动或构建时调用 Vite 的构建脚本，将静态产物放入对应 IPC 模式目录，并接入 Serpens SDK。桌面开发窗口加载这些本地资源。浏览器前端开发可使用模板自带的 `npm run dev`。[Vite 模板](https://vite.dev/guide/#scaffolding-your-first-vite-project)
+Vue 和 React 保留默认模板的页面、样式和组件。桌面 CLI 在启动或构建时调用 Vite 的构建脚本，将静态产物放入对应 IPC 模式目录，再接入 Serpens SDK 和默认启动页。桌面开发窗口加载这些本地资源。浏览器前端开发可使用模板自带的 `npm run dev`。[Vite 模板](https://vite.dev/guide/#scaffolding-your-first-vite-project)
 
 ## 通过 npm 创建
 
@@ -70,7 +70,8 @@ my-app/
 │   ├── .venv/                    # 本地 uv 应用环境
 │   ├── serpens.toml              # 应用、窗口、IPC 和插件配置
 │   ├── capabilities.toml         # 窗口权限和作用域
-│   ├── sdk/                      # 两种 IPC 模式共用的桥
+│   ├── icons/serpens.ico         # Windows 多尺寸应用图标
+│   ├── sdk/                      # IPC 桥接代码、启动页与 PNG 图标
 │   ├── frame/                    # Isolation 帧和策略
 │   ├── brownfield/               # Brownfield 运行资源
 │   └── isolation/                # Isolation 运行资源
@@ -99,6 +100,8 @@ npm CLI 直接运行已经同步好的 `src-serpens/.venv` 解释器，并要求
 
 ### 窗口标题与应用图标
 
+新项目以目录名作为原生窗口标题，随模板提供 `icons/serpens.ico` 和 `sdk/serpens.png`。替换项目资源并更新 `serpens.toml` 可使用自有图标。Linux 的启动页和原生应用图标默认引用同一份 PNG 文件。
+
 ```toml
 [app]
 title = "我的应用"
@@ -108,7 +111,13 @@ windows = "icons/app.ico"
 linux = "icons/app.png"
 ```
 
-将这两个资源文件与项目一同提交。在 Windows 上，同一 ICO 用于原生窗口、开始菜单快捷方式、已安装应用列表和安装器。建议包含小尺寸和大尺寸图像，例如 16、32、48 和 256 像素。在 Ubuntu 上，PNG 用于桌面启动器，X11 窗口也使用该图标。Wayland 的任务栏或 Dock 由桌面环境根据已安装的桌面入口显示图标。运行期间仍可通过 `context.window.set_title(text)` 修改当前窗口的标题。
+将图标资源和项目一同提交。Windows 使用 ICO 作为原生窗口、开始菜单快捷方式、已安装应用列表和安装器图标。Ubuntu 桌面启动器和 X11 窗口使用 PNG。Wayland 的任务栏或 Dock 根据已安装的桌面入口显示图标。运行期间可通过 `context.window.set_title(text)` 修改当前窗口的标题。
+
+### 默认启动页
+
+`src-serpens/sdk/startup.html` 定义启动页内容，`startup.css` 定义样式。Vue 和 React 模板由 npm CLI 将启动页插入桌面构建的 HTML。纯 HTML 模板在初始化时把这段内容写入 `brownfield/index.html` 和 `isolation/index.html`，后续可直接编辑这两个页面。浏览器运行 Vite 时看到原有前端页面。
+
+启动页在当前文档的 IPC 握手收到 `ready` 后自动收起。这个步骤使用 SDK 的连接状态，无需额外命令权限。页面使用本地 SDK 资源，两种 IPC 模式的窗口授权规则适用。若自定义启动页结构，也要更新 `app.py` 中的 `verify_roundtrip`。
 
 ## 从页面调用命令
 
