@@ -55,8 +55,4 @@ Vue 和 React 的前端源码在 `src/`。Python 应用、权限、图标和启�
 
 ## 参与开发
 
-从仓库根目录运行 `uv sync --locked` 安装开发依赖，并用下列命令运行契约测试。Ubuntu 开发仓库使用与应用相同的系统 Python 环境。原生桌面回归的命令和笔记插件示例分别见发行与开发文档。[桌面验收](docs/release.md#重跑验收) · [笔记插件示例](docs/development.md#笔记插件示例)
-
-```bash
-uv run --locked pytest tests/contracts
-```
+欢迎提交问题、修复、功能和文档改进。贡献指南包含开发环境、源码目录、验证命令和 Pull Request 流程。[贡献指南](CONTRIBUTING.md)
