@@ -6,11 +6,12 @@
 
 ## 开发版进展
 
-- **阶段 7**　已接入[文档清理、UI 调度、定向事件与 Python 服务](plugins.md#开发版的文档生命周期与-python-服务)、安装身份和批量授权。两个插件共用的集成样例和通知仍待后续阶段验证。
-- **阶段 8**　[Windows 快捷键插件](global-shortcut.md)和[托盘恢复示例](../examples/global-shortcut/)可用本地产物安装。[双模式测试](../tests/e2e/test_global_shortcut.py)覆盖独立进程占用、批量回滚、跨窗口隔离、重载与退出释放。按下事件通过线程消息验证，真实键盘失焦触发与按住去重待手测。当前仅支持 `Pressed`，释放事件与其他平台仍待实现。
+- **阶段 7**　已接入[文档清理、UI 调度、定向事件与 Python 服务](plugins.md#开发版的文档生命周期与-python-服务)、安装身份和批量授权。两个插件共用的[联合验收项目](../scripts/build-windows-notifications.py)见阶段 11。
+- **阶段 8**　[Windows 快捷键插件](global-shortcut.md)和[托盘恢复示例](../examples/global-shortcut/)可用本地产物安装。[双模式测试](../tests/e2e/test_global_shortcut.py)覆盖独立进程占用、批量回滚、跨窗口隔离、重载与退出释放。阶段 11 在另一应用取得焦点后合成系统按键验证触发。物理键盘长按去重待手测。当前仅支持 `Pressed`，释放事件与其他平台仍待实现。
 - **阶段 9**　[Windows 安装器](windows-installer.md)已接入简体中文、英文、按语言选择许可、基于摘要确认和安装范围选择。已验证当前用户双模式安装及拒绝、修复、回滚和卸载。[安装器流水线](../.github/workflows/windows-installer.yml)已在 Windows Server 2025 [验证两个范围的安装生命周期](https://github.com/joker20020/serpens/actions/runs/49332809358)。Windows 11 的 UAC 交互、跨账户启动仍待验证。
 - **阶段 10**　Windows 开发版已接入[文件关联、URL 协议、单实例转发和窗口恢复](activation.md)。[双模式回归](../tests/e2e/test_activation.py)覆盖越权、延迟订阅和重载。[安装验收](../scripts/verify-windows-activation.py)通过系统 Shell 发起文件与 URL 请求，并检查跨版本升级和卸载。
-- **下一步**　阶段 11 接入通知操作并完成联合验收。
+- **阶段 11**　Windows [通知插件](notifications.md)已接入按类别授权、替换、撤回、关闭事件和点击激活。[安装联测](../scripts/verify-windows-notifications.py)覆盖 Vue 与 React、双模式、托盘、快捷键、通知中心、协议、跨版本激活和卸载。交互式 UAC 与跨账户验收单列。
+- **下一步**　阶段 12 分别验证 Ubuntu 和 macOS 后端。
 
 ## 交付顺序
 
@@ -148,7 +149,7 @@ hosts = ["open"]
 
 ## 阶段 11　Notifications 与 Windows 联合验收
 
-参考 [Tauri Notifications](https://v2.tauri.app/plugin/notification/) 和 [Windows 应用通知](https://learn.microsoft.com/en-us/windows/apps/develop/notifications/)。拟在 `plugins/notifications/` 交付 `serpens-notifications`，插件 ID 为 `notifications`，前端包拟为 `@serpens-app/plugin-notifications`。
+参考 [Tauri Notifications](https://v2.tauri.app/plugin/notification/) 和 [Windows 应用通知](https://learn.microsoft.com/en-us/windows/apps/develop/notifications/)。开发版在 `plugins/notifications/` 提供 `serpens-notifications`，插件 ID 为 `notifications`，前端包为 `@serpens-app/plugin-notifications`。
 
 1. **权限**　提供 `isPermissionGranted`、`requestPermission` 和可区分允许、未决定、拒绝、不可查询及不支持的状态查询。只有显式用户操作才触发系统授权请求。框架拒绝时不得弹系统提示。不能查询时保留未知状态。
 2. **发送**　提供 `sendNotification` 与 Python 对应方法，支持标题、正文、应用内图标、类别、通知 ID 和动作 ID。清单限定可用类别、图标资源和动作。限制字段长度、发送频率及队列容量。按平台能力提供替换、撤回、关闭和点击回调。区分请求已提交、系统拒绝和可确认的展示结果。

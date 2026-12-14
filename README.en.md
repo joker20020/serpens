@@ -84,6 +84,7 @@ Use the local artifact workflow to test a development build of the framework. [B
 | Plugins and workers | [Extension development](docs/plugins.md) |
 | Windows activation (development) | [File associations, custom URL schemes and single-instance window restoration](docs/activation.md) |
 | Windows installer (development) | [Languages, license consent, installation scope and silent deployment](docs/windows-installer.md) |
+| Notifications (Windows preview) | [Notifications guide](docs/notifications.md) covering category permissions, replacement, cancellation and click activation |
 | Global shortcuts (Windows preview) | [Plugin guide](docs/global-shortcut.md) and [tray restore example](examples/global-shortcut/) |
 | Application updates | [Signing and serving updates](docs/updater.md) |
 | Contributing | [Development environment, tests and pull requests](CONTRIBUTING.en.md) |

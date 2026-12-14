@@ -2,6 +2,8 @@
 
 Serpens 0.4.0 开发版支持 Windows 11 x64 的 NSIS 安装包。Brownfield 与 Isolation 使用相同的事件和权限。请用[同批次的框架 wheel、CLI 和 API](release.md#用本地产物验证安装入口)。开发命令和目录包不会修改系统关联。Ubuntu 和 macOS 的系统入口留到阶段 12。
 
+[Windows 通知插件](notifications.md)复用相同的激活队列。通知使用独立协议和 `notifications:listen` 权限，普通 URL 订阅不能读取通知动作。无需在 `build.protocols` 中声明内部协议。
+
 ## 声明入口
 
 假设笔记应用希望打开 `.snote` 文件和 `serpens-notes://open/view?id=42` 链接。在 `src-serpens/serpens.toml` 中添加以下表。文件和 URL 可单独配置，开发者应将示例扩展名和协议替换为自己应用使用的名称。

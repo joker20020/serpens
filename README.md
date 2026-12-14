@@ -76,6 +76,7 @@ if (isSerpens()) {
 | [IPC 与权限](docs/ipc-security.md) | Brownfield、Isolation 和能力控制 |
 | [跨平台应用目录](docs/paths.md) | Python 目录查询、前端 Path API 和按目录授权 |
 | [插件与 worker](docs/plugins.md) | Python 插件和独立工作进程 |
+| [系统通知](docs/notifications.md) | Windows 安装版预览，支持按类别授权、替换、撤回和点击恢复 |
 | [全局快捷键](docs/global-shortcut.md) | Windows 开发预览，含[恢复托盘窗口示例](examples/global-shortcut/) |
 | [自动更新](docs/updater.md) | 签名、发现、下载和安装更新 |
 | [文件与链接激活](docs/activation.md) | Windows 开发版的文件关联、自定义 URL 协议和单实例窗口恢复 |
