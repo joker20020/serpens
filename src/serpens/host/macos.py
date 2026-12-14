@@ -70,6 +70,21 @@ class _Reply:
         self.finish(None, message)
 
 
+# Resolve the lazy WebKit framework before PyObjC compiles the delegate methods.
+# Block signatures must be available at class creation time.
+_WKView = WK.WKWebView
+for selector, types in (
+    (b"webView:decidePolicyForNavigationAction:decisionHandler:", (b"q",)),
+    (b"userContentController:didReceiveScriptMessage:replyHandler:", (b"@", b"@")),
+):
+    signature = {"retval": {"type": b"v"}, "arguments": {
+        index: {"type": encoding} for index, encoding in enumerate((b"^v", *types))
+    }}
+    objc.registerMetaDataForSelector(b"NSObject", selector, {
+        "arguments": {4: {"type": b"@?", "callable": signature}},
+    })
+
+
 class SerpensDelegate(F.NSObject, protocols=[
     objc.protocolNamed("WKNavigationDelegate"), objc.protocolNamed("WKScriptMessageHandlerWithReply"),
     objc.protocolNamed("WKURLSchemeHandler"), objc.protocolNamed("NSWindowDelegate"),
@@ -186,7 +201,7 @@ class Window(WebKitSession):
         self.widget.setDelegate_(self.delegate)
         self.widget.setTitle_(app.config.window_title(label))
         self.widget.center()
-        self.view = WK.WKWebView.alloc().initWithFrame_configuration_(rect, config)
+        self.view = _WKView.alloc().initWithFrame_configuration_(rect, config)
         self.view.setNavigationDelegate_(self.delegate)
         self.widget.setContentView_(self.view)
 
