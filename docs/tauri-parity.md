@@ -8,11 +8,13 @@
 
 “有”表示该行限定的行为有实现。“部分”表示有具体限制。“缺”表示没有框架级接口。“待验”表示存在实现，尚需原生验证。可安装第三方 Python 库不计入覆盖。macOS 处于实验阶段，不能沿用 Linux 的测试结论。
 
-### 验收依据
+## 验收依据
+
+以下记录对应[代码版本 a6072b2](https://github.com/joker20020/serpens/tree/a6072b2)。
 
 - Windows 11 x64 的 WebView2 原生回归共通过 26 项 Brownfield、30 项 Isolation。托盘回归使用模拟通知图标和系统消息，调用真实 WebView2。仍需人工检查资源管理器实际图标、键盘、鼠标与多显示器位置。
-- Ubuntu 24.04 在 [Wayland 和 X11](https://github.com/joker20020/serpens/actions/runs/49314577270) 上分别覆盖两种模式的原生和已安装程序。[分发测试](https://github.com/joker20020/serpens/actions/runs/49314576898)另覆盖 pip 与 npm 创建的应用。
-- macOS 26 的[开发宿主回归](https://github.com/joker20020/serpens/actions/runs/49312034411)已覆盖两种模式的命令往返、越权拒绝、无边框启动、托盘隐藏和恢复。其他系统版本、完整桌面回归和打包仍未验收。
+- Ubuntu 24.04 在 [Wayland 和 X11](https://github.com/joker20020/serpens/actions/runs/49316101329) 上分别覆盖两种模式的原生和已安装程序。[分发测试](https://github.com/joker20020/serpens/actions/runs/49316101403)另覆盖 pip 与 npm 创建的应用。
+- macOS 26 的[开发宿主回归](https://github.com/joker20020/serpens/actions/runs/49316101439)通过 4 个用例。Brownfield 和 Isolation 均验证命令往返、越权拒绝、无边框启动、原生菜单恢复及独立托盘窗口。测试用 AppKit 触发菜单项和状态栏按钮，检查菜单窗口收起、恢复和主窗口会话保持。其他系统版本、完整桌面回归和打包仍未验收。
 
 ## 1. 窗口与 WebView
 
@@ -20,7 +22,7 @@
 
 | 操作 | Windows | Ubuntu | macOS | 边界 |
 | --- | --- | --- | --- | --- |
-| 清单声明多个窗口、每窗独立会话 | 有 | 有 | 待验 | 一窗一个系统 WebView |
+| 清单声明多个窗口、每窗独立会话 | 有 | 有 | 有 | 一窗一个系统 WebView |
 | 获取当前窗口、标签和标题、修改标题 | 有 | 有 | 待验 | 只操作发起请求的文档 |
 | 初始尺寸、隐藏标题栏、运行中切换装饰 | 有 | 有 | 部分 | macOS 已验证无边框启动，动态切换待验。关闭装饰需自备窗口按钮 |
 | 显示、隐藏、请求焦点、关闭 | 有 | 有 | 待验 | 需逐项授权 |
@@ -47,8 +49,8 @@
 | 功能 | Windows | Ubuntu | macOS | 说明 |
 | --- | --- | --- | --- | --- |
 | 最小化后驻留、恢复原文档、退出 | 有 | 部分 | 部分 | macOS 已验证隐藏与恢复。Ubuntu 需桌面提供 StatusNotifierWatcher，失败回退为普通最小化 |
-| [独立托盘窗口](windows-and-tray.md)、主窗口恢复、失焦收起 | 有 | 部分 | 待验 | [回归](../tests/e2e/test_tray_popup.py)覆盖隐藏启动、动作权限和窗口复用。Linux 面板决定右键行为和窗口位置 |
-| 原生右键菜单 | 有 | 部分 | 待验 | Windows 收到 WM_CONTEXTMENU，Linux 发布 DBusMenu，面板决定手势 |
+| [独立托盘窗口](windows-and-tray.md)、主窗口恢复、失焦收起 | 有 | 部分 | 部分 | macOS 已验证主动收起和恢复，失焦待人工验证。[回归](../tests/e2e/test_tray_popup.py)覆盖隐藏启动、动作权限和窗口复用。Linux 面板决定右键行为和窗口位置 |
+| 原生右键菜单 | 有 | 部分 | 部分 | macOS 已验证原生菜单项动作，物理右键待验。Windows 收到 WM_CONTEXTMENU，Linux 发布 DBusMenu，面板决定手势 |
 | 翻译打开及退出、增加 Python 回调 | 有 | 有 | 待验 | 启动时注册扁平菜单 |
 | 托盘图标常驻、多个托盘、按 ID 获取或移除 | 缺 | 缺 | 缺 | 当前绑定首个窗口的最小化生命周期 |
 | 动态图标、模板图标、提示、左/右键弹出策略 | 缺 | 缺 | 缺 | 当前使用应用图标和标题 |
@@ -64,7 +66,7 @@
 | 能力 | Windows / Ubuntu | macOS | 说明 |
 | --- | --- | --- | --- |
 | invoke、桥探测、异步、乱序返回、超时和取消 | 有 | 部分 | macOS 已验证命令往返。自有 JSON 协议及类型声明 |
-| Brownfield、Isolation、按窗口和作用域授权 | 有 | 部分 | macOS 已验证两种模式及作用域拒绝。权限校验在 Python，见 [IPC 约束](ipc-security.md) |
+| Brownfield、Isolation、按窗口和作用域授权 | 有 | 有 | macOS 已验证主窗口和菜单窗口分别授权及作用域拒绝。权限校验在 Python，见 [IPC 约束](ipc-security.md) |
 | Python 广播、前端 listen 和取消订阅 | 有 | 待验 | 逐会话匹配 topic 与 filter |
 | 事件确认与背压 | 有 | 待验 | 受未确认事件数量限制 |
 | 前端 once 一次性订阅 | 有 | 待验 | 0.4.0 的 [TypeScript 接口](../packages/api/src/event.ts)复用原有授权。覆盖提前取消、连续到达和异常清理 |
@@ -111,7 +113,7 @@
 | Opener | 部分 | Linux 可转交用户点击的外链，缺统一打开文件及定位目录接口 |
 | OS Information | 缺 | doctor 只用于本地诊断 |
 | Persisted Scope | 缺 | 运行时授权持久化 |
-| Positioner | 部分 | Windows 托盘专用工作区定位。缺通用屏幕边缘、角落、显示器与窗口相对定位插件 |
+| Positioner | 部分 | Windows 与 macOS 托盘专用工作区定位。缺通用屏幕边缘、角落、显示器与窗口相对定位插件 |
 | Process | 部分 | 可退出，缺应用重启和前端进程 API |
 | Shell | 缺 | 可选 Python worker 不提供任意外部命令或 sidecar |
 | Single Instance | 缺 | 进程互斥及二次启动参数转发 |
