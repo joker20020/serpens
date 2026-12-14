@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import * as api from "@serpens-app/api";
 import { invoke, isSerpens } from "@serpens-app/api/core";
-import { listen } from "@serpens-app/api/event";
+import { listen, once } from "@serpens-app/api/event";
 import * as path from "@serpens-app/api/path";
 import { getCurrentWindow } from "@serpens-app/api/window";
 import { getVersion } from "@serpens-app/api/app";
@@ -68,6 +68,38 @@ test("passes the filter and handler to the same bridge and unsubscribes", async 
   const stop = await listen("notes.changed", filter, handler);
   await stop();
   assert.equal(closed, true);
+});
+
+test("once reserves the first delivery, allows early cancellation and cleans up after failures", async (t) => {
+  let deliver;
+  let closed = 0;
+  const seen = [];
+  globalThis.window = { serpens: {
+    invoke() {},
+    async listen(topic, filter, handler) {
+      assert.equal(topic, "notes.changed");
+      assert.deepEqual(filter, { collection: "work" });
+      deliver = handler;
+      return async () => { closed++; };
+    },
+  } };
+  t.after(() => { delete globalThis.window; });
+  const filter = { collection: "work" };
+  const stop = await once("notes.changed", filter, async value => {
+    await Promise.resolve();
+    seen.push(value);
+  });
+  await Promise.all([deliver(1), deliver(2)]);
+  await stop();
+  assert.deepEqual(seen, [1]);
+  assert.equal(closed, 1);
+  const cancel = await api.once("notes.changed", filter, () => assert.fail());
+  await cancel();
+  await deliver(3);
+  assert.equal(closed, 2);
+  await once("notes.changed", filter, () => { throw new Error("failed"); });
+  await assert.rejects(deliver(4), /failed/);
+  assert.equal(closed, 3);
 });
 
 test("all directory queries use the scoped path command and preserve errors and null", async (t) => {

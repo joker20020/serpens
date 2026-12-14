@@ -36,4 +36,21 @@ const directory = await appDataDir();
 
 The event example requires a registered topic and matching grant. Directory queries require `serpens:path-resolve` for the requested directory. An unavailable directory returns `null`. Unauthorized calls reject with `PERMISSION_DENIED`. Outside the desktop bridge calls reject with `SERPENS_UNAVAILABLE`.
 
-The root entry exports `invoke`, `isSerpens`, `listen`, a `path` namespace and the public types. All entries share the existing desktop session.
+## Development preview for 0.4.0
+
+The development build adds `@serpens-app/api/app`, `@serpens-app/api/window` and `@serpens-app/api/tray`. Use the matching Python framework and frontend package.
+
+```ts
+import { getCurrentWindow } from "@serpens-app/api/window";
+import { getVersion } from "@serpens-app/api/app";
+
+const current = getCurrentWindow();
+await current.setTitle(await getVersion());
+await current.setDecorations(false);
+```
+
+Grant `serpens:app-info` for `version` and `serpens:window-control` for `set-title` and `set-decorations`. Supply custom window controls when disabling native decorations. Only the configured tray window can call `restoreMainWindow()`, `dismissMenu()` and `exitApp()` from the tray module with matching `serpens:tray-action` grants.
+
+The event module also exports `once(topic, filter, handler)`. It uses the same grants and filters as `listen`. It returns an asynchronous cancellation function and removes the subscription after the first matching handler finishes, even if the handler throws.
+
+The root entry exports `invoke`, `isSerpens`, `listen`, `once`, `getCurrentWindow`, the `app`, `tray` and `path` namespaces, and the public types. All entries share the existing desktop session.
