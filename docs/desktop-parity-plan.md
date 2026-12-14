@@ -8,7 +8,7 @@
 
 - **阶段 7**　已接入[文档清理、UI 调度、定向事件与 Python 服务](plugins.md#开发版的文档生命周期与-python-服务)、安装身份和批量授权。两个插件共用的集成样例、通知与打开请求仍待后续阶段验证。
 - **阶段 8**　[Windows 快捷键插件](global-shortcut.md)和[托盘恢复示例](../examples/global-shortcut/)可用本地产物安装。[双模式测试](../tests/e2e/test_global_shortcut.py)覆盖独立进程占用、批量回滚、跨窗口隔离、重载与退出释放。按下事件通过线程消息验证，真实键盘失焦触发与按住去重待手测。当前仅支持 `Pressed`，释放事件与其他平台仍待实现。
-- **阶段 9**　[Windows 安装器](windows-installer.md)已接入简体中文、英文、按语言选择许可、基于摘要确认和安装范围选择。已验证当前用户双模式安装及拒绝、修复、回滚和卸载。[全机与当前用户流水线](../.github/workflows/windows-installer.yml)单独验收两个范围。Windows 11 的 UAC 交互、跨账户启动仍待验证。
+- **阶段 9**　[Windows 安装器](windows-installer.md)已接入简体中文、英文、按语言选择许可、基于摘要确认和安装范围选择。已验证当前用户双模式安装及拒绝、修复、回滚和卸载。[安装器流水线](../.github/workflows/windows-installer.yml)已在 Windows Server 2025 [验证两个范围的安装生命周期](https://github.com/joker20020/serpens/actions/runs/49332809358)。Windows 11 的 UAC 交互、跨账户启动仍待验证。
 - **下一步**　阶段 10 接入文件与协议激活，阶段 11 完成通知及联合验收。
 
 ## 交付顺序

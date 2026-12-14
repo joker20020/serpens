@@ -103,4 +103,4 @@ $env:SERPENS_TEST_INSTALL = '1'
 uv run --locked python -m pytest tests/contracts/test_installer_options.py tests/contracts/test_installer_lifecycle.py tests/contracts/test_windows_update_scope.py
 ```
 
-已验证 Windows 11 当前用户安装的双语选择、拒绝许可、修复、升级、失败回滚、卸载和两种 IPC 模式的完整应用自检。全机范围已验证编译、安装范围冲突和非管理员静默拒绝。UAC 同意与拒绝、第二个账户启动、全机升级与卸载仍需在有管理员权限的独立 Windows 环境验收。
+已验证 Windows 11 当前用户安装的双语选择、拒绝许可、修复、升级、失败回滚、卸载和两种 IPC 模式的完整应用自检。本机同时验证了范围冲突和非管理员静默拒绝。[Windows Server 2025 安装器 CI](https://github.com/joker20020/serpens/actions/runs/49332809358) 在临时管理员环境设置 `SERPENS_TEST_MACHINE_INSTALL=1`，已通过当前用户和全机两种范围的首装、修复、升级、失败回滚及卸载测试。该测试以小型程序模拟 WebView2 预检。Windows 11 上的 UAC 同意与拒绝、全机安装后的第二账户启动仍待交互验收。

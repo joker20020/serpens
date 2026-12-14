@@ -145,7 +145,7 @@
 | AppImage、RPM、Flatpak、Snap、AUR 等分发 | 不适用 | 缺 | 不适用 | [18](desktop-parity-plan.md#p18) |
 | .app、DMG、签名、公证和 App Store | 不适用 | 不适用 | 缺 | [12](desktop-parity-plan.md#p12)、[18](desktop-parity-plan.md#p18) |
 | [安装器多语言与许可](windows-installer.md) | 部分，简体中文和英文、本地化许可、静默摘要确认 | 缺 | 缺 | [9](desktop-parity-plan.md#p9)、[12](desktop-parity-plan.md#p12) |
-| 安装范围选择 | 部分，已接入当前用户、全机和安装时选择，UAC 与第二账户待验 | 缺 | 缺 | [9](desktop-parity-plan.md#p9)、[12](desktop-parity-plan.md#p12) |
+| 安装范围选择 | 部分，支持安装时选择，[两种范围的流水线](https://github.com/joker20020/serpens/actions/runs/49332809358)已通过，UAC 与第二账户待验 | 缺 | 缺 | [9](desktop-parity-plan.md#p9)、[12](desktop-parity-plan.md#p12) |
 | 文件关联与自定义协议 | 缺 | 缺 | 缺 | [10](desktop-parity-plan.md#p10)、[12](desktop-parity-plan.md#p12)、[18](desktop-parity-plan.md#p18) |
 | 更新清单签名与验证 | 有 | 有 | 缺 | [16](desktop-parity-plan.md#p16)、[18](desktop-parity-plan.md#p18) |
 | 原生宿主自动测试 | 有 | 有 | 部分 | [12](desktop-parity-plan.md#p12) |
