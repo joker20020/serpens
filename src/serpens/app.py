@@ -29,6 +29,8 @@ _WINDOW_ACTIONS = frozenset({
 
 
 def _check_registration_permission(permission: str) -> None:
+    if permission in ("serpens:open-file", "serpens:open-url"):
+        raise ValueError("Reserved Serpens activation permission")
     if permission in (_WINDOW_PERMISSION, _APP_PERMISSION, _TRAY_PERMISSION):
         raise ValueError(f"{permission} is reserved for Serpens")
     if permission == _PATH_PERMISSION:
@@ -80,6 +82,13 @@ class App:
                 raise ValueError(f"Duplicate command {name}")
         for item in (*self.commands.values(), *self.topics.values()):
             _check_registration_permission(item.permission)
+        for kind, routes in (("file", config.build.file_associations), ("url", config.build.protocols)):
+            if routes:
+                topic = f"serpens.activation.{kind}"
+                if topic in self.topics:
+                    raise ValueError(f"Duplicate activation topic {topic}")
+                self.topics[topic] = Topic(f"serpens:open-{kind}", "route",
+                                           {"requestId": str, "route": str, "kind": str, "value": str})
         paths = AppPaths(app_id)
 
         def resolve_directory(*, directory: str) -> str | None:

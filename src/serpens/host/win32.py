@@ -77,6 +77,7 @@ SWP_FRAMECHANGED = 0x0020
 SWP_NOSIZE = 0x0001
 is_maximized = api(user, "IsZoomed", w.BOOL, w.HWND)
 is_visible = api(user, "IsWindowVisible", w.BOOL, w.HWND)
+is_minimized = api(user, "IsIconic", w.BOOL, w.HWND)
 get_key_state = api(user, "GetAsyncKeyState", c.c_short, c.c_int)
 release_capture = api(user, "ReleaseCapture", w.BOOL)
 get_cursor = api(user, "GetCursorPos", w.BOOL, PTR(w.POINT))

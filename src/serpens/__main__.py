@@ -9,6 +9,7 @@ import subprocess
 import sys
 
 from serpens import App
+from serpens.activation import Inbox, parse_open
 from serpens.ipc.authority import Peer
 from serpens.config import ProjectConfig
 from serpens.plugins import prepare_plugins
@@ -90,7 +91,7 @@ def _host(config, app, profile, loader, plugins, *, visible=False):
     return LinuxApp(config.root, profile, config.mode, **options)
 
 
-def _launch(config, plan, app, profile, loader, *, verify=False):
+def _launch(config, plan, app, profile, loader, *, verify=False, inbox=None):
     with plan.activate(app) as plugins:
         with _host(config, app, profile, loader, plugins, visible=not verify) as host:
             if verify:
@@ -99,6 +100,8 @@ def _launch(config, plan, app, profile, loader, *, verify=False):
                 details = _import_callable(config.verify)(host)
                 return {"checks": details, "engine": host.engine_version,
                         "desktop": getattr(host, "actual_desktop", "windows")}
+            if inbox is not None:
+                host.activation = inbox
             plugins.notify("app_ready", host.handle, profile)
             host.serve()
 
@@ -129,7 +132,9 @@ def installed_main(bundle):
     action.add_argument("--ensure-runtime", action="store_true")
     parser.add_argument("--profile", type=Path)
     parser.add_argument("--report", type=Path)
-    args = parser.parse_args()
+    # Shell data never goes through the maintenance option parser.
+    external = sys.argv[1:2] == ["--serpens-open"]
+    args = parser.parse_args([] if external else None)
     try:
         if args.check_runtime or args.ensure_runtime:
             if sys.platform != "win32":
@@ -144,6 +149,30 @@ def installed_main(bundle):
             return 0
         manifest = json.loads((bundle / "manifest.json").read_text(encoding="utf-8"))
         config = ProjectConfig.load(bundle / "app", mode=manifest["mode"])
+        events = parse_open(config, sys.argv[2:]) if external else []
+        if external and sys.platform != "win32":
+            return 10
+        if not args.doctor and not args.verify and sys.platform == "win32" and (
+                events or config.activation.single_instance):
+            directory = _data_home() / config.package_id / "activation" if config.activation.single_instance else None
+            with Inbox(config.activation, directory, config.identifier) as inbox:
+                if not inbox.primary and not events:
+                    events = [("focus", "", "")]
+                if events and not inbox.enqueue(events):
+                    return 11
+                if not inbox.primary:
+                    return 0
+                return _run_installed(bundle, config, args, inbox)
+        return _run_installed(bundle, config, args, None)
+    except Exception as error:
+        if external:
+            return 10
+        _display_error(error, installed=True)
+        return 1
+
+
+def _run_installed(bundle, config, args, inbox):
+    try:
         app = load_app(config)
         plan = prepare_plugins(config, app, platform=_target())
         loader = bundle / "tools" / "WebView2Loader.dll" if sys.platform == "win32" else None
@@ -160,7 +189,7 @@ def installed_main(bundle):
             if sys.stdout is not None:
                 print(serialized, end="")
         else:
-            _launch(config, plan, app, profile, loader)
+            _launch(config, plan, app, profile, loader, inbox=inbox)
         return 0
     except Exception as error:
         _display_error(error, installed=True)

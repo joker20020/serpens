@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import tomllib
 
+from serpens.activation import ActivationOptions, FileType, Protocol, declarations
 from serpens.installer import License, WindowsInstaller
 from serpens.origins import DEFAULT_ORIGINS, WebOrigins
 
@@ -101,6 +102,8 @@ class BuildSettings:
     category: str = "Utility"
     installer: WindowsInstaller = field(default_factory=WindowsInstaller)
     license: License | None = None
+    file_associations: tuple[FileType, ...] = ()
+    protocols: tuple[Protocol, ...] = ()
 
     @classmethod
     def load(cls, table, root=None):
@@ -108,6 +111,8 @@ class BuildSettings:
                 or table.keys() - {item.name for item in fields(cls)} - {"windows"}):
             raise ValueError("Invalid build setting")
         table = dict(table)
+        table["file_associations"], table["protocols"] = declarations(
+            table.get("file_associations", []), table.get("protocols", []), root)
         windows = table.pop("windows", {})
         if not isinstance(windows, dict) or windows.keys() - {"installer"}:
             raise ValueError("Invalid build.windows setting")
@@ -180,6 +185,7 @@ class ProjectConfig:
     build: BuildSettings = BuildSettings()
     webview2: WebView2Settings = WebView2Settings()
     platform_identifier: str | None = None
+    activation: ActivationOptions = ActivationOptions()
     plugin_options: dict[str, dict] = field(default_factory=dict, hash=False)
 
     @property
@@ -311,6 +317,7 @@ class ProjectConfig:
             linux_icon=_icon(root, icons, "linux", ".png"),
             minimize_to_tray=minimize_to_tray, decorations=decorations,
             tray=tray,
+            activation=ActivationOptions.load(app.get("activation", {}), windows),
             platform_identifier=identifier, plugin_options=options,
             width=_positive_int(app, "width", DEFAULT_WIDTH, maximum=32767),
             height=_positive_int(app, "height", DEFAULT_HEIGHT, maximum=32767),

@@ -93,6 +93,7 @@ class Session:
         self.pending: dict[str, str] = {}
         self.subscriptions: dict[str, tuple[str, str]] = {}
         self.unacknowledged_events: dict[str, str] = {}
+        self.event_receipts: dict[str, Callable] = {}
 
     def record(self, stage: str, operation: str, request: str | None = None, **details) -> None:
         self.trace.append({"stage": stage, "window": self.peer.window, "operation": operation,
@@ -125,6 +126,9 @@ class Session:
             return self.cancel(request)
         if kind == "event_ack":
             self.unacknowledged_events.pop(request, None)
+            receipt = self.event_receipts.pop(request, None)
+            if receipt is not None:
+                receipt()
             return None
         if request in self.pending:
             return None
@@ -181,6 +185,11 @@ class Session:
             if not isinstance(subscription, str) or subscription not in self.subscriptions:
                 return self.error(request, "INVALID_ARGUMENT")
             del self.subscriptions[subscription]
+            for event, owner in self.unacknowledged_events.items():
+                if owner == subscription:
+                    receipt = self.event_receipts.pop(event, None)
+                    if receipt is not None:
+                        receipt()
             self.unacknowledged_events = {
                 event: owner for event, owner in self.unacknowledged_events.items() if owner != subscription
             }
@@ -241,6 +250,7 @@ class Session:
         self.pending.clear()
         self.subscriptions.clear()
         self.unacknowledged_events.clear()
+        self.event_receipts.clear()
         while self._cleanups:
             cleanup = self._cleanups.pop()
             try:

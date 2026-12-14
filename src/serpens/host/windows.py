@@ -57,6 +57,7 @@ class WindowsApp:
             windows=set(self.config.windows),
         )
         self.ui = UiQueue(self.config.runtime.ui_queue_capacity)
+        self.activation = None
         self.quit_requested = Event()
         self.handle = AppHandle(
             lambda topic, payload: self.ui.submit(lambda: self.emit(topic, payload)),
@@ -232,6 +233,8 @@ class WindowsApp:
                     window.update_bounds()
             self.ui.drain()
             self.deliver_completions()
+            if self.activation is not None:
+                self.activation.pump(self)
             if self.error is not None:
                 raise self.error
             if condition():
@@ -405,6 +408,15 @@ class Window:
             if self.position is not None and position != self.position:
                 call(self.controller, 23, ())  # NotifyParentWindowPositionChanged
             self.position = position
+
+    def activate(self):
+        if self.tray and self.tray.hidden:
+            self.restore_from_tray()
+        elif win32.is_minimized(self.hwnd):
+            show_window(self.hwnd, 9)  # SW_RESTORE
+        elif not win32.is_visible(self.hwnd):
+            show_window(self.hwnd, 5)  # SW_SHOW
+        self.control("set-focus", None)
 
     def restore_from_tray(self):
         if self.tray and self.tray.hidden:

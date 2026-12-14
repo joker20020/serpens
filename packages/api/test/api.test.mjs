@@ -1,11 +1,30 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import * as api from "@serpens-app/api";
+import { onOpen } from "@serpens-app/api/activation";
 import { invoke, isSerpens } from "@serpens-app/api/core";
 import { listen, once } from "@serpens-app/api/event";
 import * as path from "@serpens-app/api/path";
 import { getCurrentWindow } from "@serpens-app/api/window";
 import { getVersion } from "@serpens-app/api/app";
+
+test("activation subscriptions scope each kind by route", async t => {
+  const calls = [];
+  const handler = () => {};
+  globalThis.window = { serpens: { invoke() {}, async listen(topic, filter, callback) {
+    calls.push([topic, filter, callback]);
+    return () => calls.push("stop");
+  } } };
+  t.after(() => { delete globalThis.window; });
+  const stop = await onOpen("url", "open-note", handler);
+  await stop();
+  await api.activation.onOpen("file", "note", handler);
+  assert.deepEqual(calls, [
+    ["serpens.activation.url", { route: "open-note" }, handler],
+    "stop",
+    ["serpens.activation.file", { route: "note" }, handler],
+  ]);
+});
 
 test("window operations use only the current session and typed app getters", async (t) => {
   const calls = [];

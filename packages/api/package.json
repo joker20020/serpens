@@ -13,6 +13,7 @@
     "./tray": { "types": "./dist/tray.d.ts", "import": "./dist/tray.js" },
     "./window": { "types": "./dist/window.d.ts", "import": "./dist/window.js" },
     "./event": { "types": "./dist/event.d.ts", "import": "./dist/event.js" },
+    "./activation": { "types": "./dist/activation.d.ts", "import": "./dist/activation.js" },
     "./path": { "types": "./dist/path.d.ts", "import": "./dist/path.js" }
   },
   "repository": {
