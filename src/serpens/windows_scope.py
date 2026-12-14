@@ -134,6 +134,7 @@ Function un.onInit
   StrCmp $0 "$INSTDIR" 0 user
   StrCmp "$INSTDIR" "$PROGRAMFILES64\@ID" 0 mismatch
   SetShellVarContext all
+  StrCpy $Scope "perMachine"
   UserInfo::GetAccountType
   Pop $0
   StrCmp $0 "Admin" ready
@@ -146,6 +147,7 @@ denied:
   SetErrorLevel 14
   Quit
 user:
+  StrCpy $Scope "currentUser"
   SetShellVarContext current
   ReadRegStr $0 HKCU "$REG" "InstallLocation"
   StrCmp $0 "$INSTDIR" 0 mismatch
@@ -171,7 +173,7 @@ def render(code, registration, package_id, payload, mode, unlang=""):
 # Snapshot only the values published before the active payload changes.
 PUBLISHED = ("DisplayName", "UninstallString", "DisplayVersion", "InstallLocation", "DisplayIcon",
              "InstallScope", "InstallerLanguage", "LicenseVersion", "LicenseSHA256",
-             "InstallerTransaction", "LaunchRequest", "BundleDirectory")
+             "InstallerTransaction", "LaunchRequest", "ManagedOpen", "BundleDirectory")
 
 
 def publication(registration):

@@ -35,4 +35,4 @@ jobs:
           SERPENS_TEST_MACHINE_INSTALL: "1"
         run: |
           $env:SERPENS_MAKENSIS = (Resolve-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe").Path
-          .venv/Scripts/python.exe -m pytest tests/contracts/test_installer_options.py tests/contracts/test_installer_lifecycle.py tests/contracts/test_windows_installer.py tests/contracts/test_windows_update_scope.py -vv
+          .venv/Scripts/python.exe -m pytest tests/contracts/test_installer_options.py tests/contracts/test_installer_lifecycle.py tests/contracts/test_windows_installer.py tests/contracts/test_windows_update_scope.py tests/contracts/test_activation.py tests/contracts/test_associations.py tests/contracts/test_windows_associations.py -vv

@@ -22,6 +22,7 @@ def _script(bundle, target, package_id, version, payload, *, title=None, icon=No
     output = _literal(target)
     name = _literal(title or package_id)
     registration = rf"Software\Microsoft\Windows\CurrentVersion\Uninstall\{package_id}"
+    integrations = int(bool(settings.file_associations or settings.protocols))
     options = settings.installer
     required = licenses and licenses["require_acceptance"]
     language = pages.select_language(options, licenses)
@@ -282,6 +283,17 @@ publish_uninstaller:
   IfErrors restore_values
   WriteRegStr SHCTX "{registration}" "BundleDirectory" "$INSTDIR\{payload}"
   IfErrors restore_values
+  StrCmp "{integrations}" 1 register_open
+  ReadRegStr $0 SHCTX "{registration}" "ManagedOpen"
+  StrCmp $0 "1" 0 registered_open
+register_open:
+  ClearErrors
+  WriteRegStr SHCTX "{registration}" "ManagedOpen" "{integrations}"
+  IfErrors restore_values
+  ExecWait '"$INSTDIR\{payload}\runtime\python.exe" -I -B -m serpens.windows_associations install $Scope' $0
+  IfErrors restore_values
+  StrCmp $0 0 0 restore_values
+registered_open:
   Delete "$INSTDIR\Uninstall.previous.exe"
   ClearErrors
   !insertmacro ApplyShortcut ${{StartMenu}} "StartMenuShortcut" "$SMPROGRAMS" $OldStartTarget $StartTarget
@@ -319,6 +331,16 @@ Section "Uninstall"
   ReadRegStr $0 SHCTX "{registration}" "InstallLocation"
   StrCmp $0 "$INSTDIR" 0 remove_local
   ReadRegStr $PreviousPayload SHCTX "{registration}" "BundleDirectory"
+  ReadRegStr $0 SHCTX "{registration}" "ManagedOpen"
+  StrCmp $0 "1" 0 removed_open
+  ClearErrors
+  ExecWait '"$INSTDIR\{payload}\runtime\python.exe" -I -B -m serpens.windows_associations remove $Scope' $0
+  IfErrors cannot_remove
+  StrCmp $0 0 removed_open
+cannot_remove:
+  SetErrorLevel 3
+  Abort
+removed_open:
   !insertmacro ReadTarget "StartMenuShortcut" 1 $OldStartTarget
   !insertmacro ReadTarget "DesktopShortcut" 0 $OldDesktopTarget
   StrCmp $OldStartTarget "-" +2
