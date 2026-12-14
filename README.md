@@ -78,6 +78,7 @@ if (isSerpens()) {
 | [插件与 worker](docs/plugins.md) | Python 插件和独立工作进程 |
 | [全局快捷键](docs/global-shortcut.md) | Windows 开发预览，含[恢复托盘窗口示例](examples/global-shortcut/) |
 | [自动更新](docs/updater.md) | 签名、发现、下载和安装更新 |
+| [文件与链接激活](docs/activation.md) | Windows 开发版的文件关联、自定义 URL 协议和单实例窗口恢复 |
 | [Windows 安装器](docs/windows-installer.md) | 开发版的中英双语、许可确认、安装范围和静默部署 |
 | [构建与验收](docs/release.md) | 构建分发产物、安装应用和运行平台回归 |
 

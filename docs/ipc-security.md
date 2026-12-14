@@ -34,6 +34,10 @@
 
 Python 插件和 worker 以当前用户身份运行。能力系统约束页面能触发的操作；插件作者仍须在文件、数据库等实际资源访问处使用已授权的对象。Isolation 的策略代码与核心、已启用的插件同属应用信任边界。替换示例策略时需保留来源与所属父窗口验证、握手及认证行为。[策略代码](../examples/notes/frame/frame.js)
 
+## 开发版的外部启动事件
+
+Windows 安装版将文件和 URL 分为 `serpens.activation.file` 与 `serpens.activation.url`。分别用 `serpens:open-file` 和 `serpens:open-url` 按 `route` 精确授权。窗口由 `app.activation.window` 指定，权限仍由宿主核对。文件路径、URL 查询参数和片段均来自外部，业务不得直接将它们作为调用指令。接收文件路径不授权读取内容。详见[配置、重载和确认](activation.md)。
+
 ## 开发版的窗口与托盘权限
 
 窗口操作使用 `serpens:window-control` 按动作授权，应用信息使用 `serpens:app-info` 按字段授权。托盘菜单窗口需要 `serpens:tray-action`，只能操作配置指定的菜单与主窗口。自绘菜单与主窗口使用各自的会话，能力文件不自动复制授权。示例见[独立菜单窗口](windows-and-tray.md)。

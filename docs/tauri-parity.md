@@ -96,14 +96,14 @@
 
 ## 5. 插件与官方扩展
 
-按 [Tauri 官方插件目录](https://v2.tauri.app/plugin/) 核对 30 项。26 个桌面条目中，5 项有部分对应能力，21 项缺少相应插件，另有 4 个移动端条目暂缓。Serpens 有 [插件发现、依赖排序、权限、命令、事件和生命周期](plugins.md)，可用 CLI 安装本地 wheel 或发行包。[插件回归](../tests/e2e/test_extensions.py) 覆盖可选 Python 工作进程和退出清理。macOS 插件平台声明已接入，现有插件仍须独立声明 macOS 支持。
+按 [Tauri 官方插件目录](https://v2.tauri.app/plugin/) 核对 30 项。26 个桌面条目中，7 项有部分对应能力，19 项缺少相应插件，另有 4 个移动端条目暂缓。Serpens 有 [插件发现、依赖排序、权限、命令、事件和生命周期](plugins.md)，可用 CLI 安装本地 wheel 或发行包。[插件回归](../tests/e2e/test_extensions.py) 覆盖可选 Python 工作进程和退出清理。macOS 插件平台声明已接入，现有插件仍须独立声明 macOS 支持。
 
 | 官方插件 | 桌面覆盖 | 对应实现或缺口 | 计划阶段 |
 | --- | --- | --- | --- |
 | Autostart | 缺 | 开机自启、查询和取消 | [16](desktop-parity-plan.md#p16) |
 | CLI | 缺 | 打包后应用的参数定义与解析，开发工具 CLI 单列 | [16](desktop-parity-plan.md#p16) |
 | Clipboard | 缺 | 文本、图片剪贴板 | [16](desktop-parity-plan.md#p16) |
-| Deep Linking | 缺 | 协议注册与唤醒事件 | [10](desktop-parity-plan.md#p10)、[16](desktop-parity-plan.md#p16) |
+| Deep Linking | 部分 | [Windows 自定义协议注册与按路由授权的启动事件](activation.md)，缺其他桌面平台与独立插件 | [10](desktop-parity-plan.md#p10)、[16](desktop-parity-plan.md#p16) |
 | Dialog | 缺 | 文件、文件夹和消息框 | [16](desktop-parity-plan.md#p16) |
 | File System | 缺 | 目录授权之外的文件操作及监听 | [16](desktop-parity-plan.md#p16) |
 | Geolocation | 缺 | 定位与系统授权 | [16](desktop-parity-plan.md#p16) |
@@ -118,7 +118,7 @@
 | Positioner | 部分 | Windows 与 macOS 托盘专用工作区定位。缺通用屏幕边缘、角落、显示器与窗口相对定位插件 | [16](desktop-parity-plan.md#p16) |
 | Process | 部分 | 可退出，缺应用重启和前端进程 API | [16](desktop-parity-plan.md#p16) |
 | Shell | 缺 | 可选 Python worker 不提供任意外部命令或 sidecar | [16](desktop-parity-plan.md#p16) |
-| Single Instance | 缺 | 进程互斥及二次启动参数转发 | [10](desktop-parity-plan.md#p10)、[16](desktop-parity-plan.md#p16) |
+| Single Instance | 部分 | [Windows 安装版](activation.md)按用户和会话转发文件与 URL 并恢复目标窗口，缺其他桌面平台与独立插件 | [10](desktop-parity-plan.md#p10)、[16](desktop-parity-plan.md#p16) |
 | SQL | 缺 | 数据库连接、迁移与查询插件 | [16](desktop-parity-plan.md#p16) |
 | Store | 缺 | 持久化键值、变更通知 | [16](desktop-parity-plan.md#p16) |
 | Stronghold | 缺 | 加密保管库接口 | [16](desktop-parity-plan.md#p16) |
@@ -146,7 +146,7 @@
 | .app、DMG、签名、公证和 App Store | 不适用 | 不适用 | 缺 | [12](desktop-parity-plan.md#p12)、[18](desktop-parity-plan.md#p18) |
 | [安装器多语言与许可](windows-installer.md) | 部分，简体中文和英文、本地化许可、静默摘要确认 | 缺 | 缺 | [9](desktop-parity-plan.md#p9)、[12](desktop-parity-plan.md#p12) |
 | 安装范围选择 | 部分，支持安装时选择，[两种范围的流水线](https://github.com/joker20020/serpens/actions/runs/49332809358)已通过，UAC 与第二账户待验 | 缺 | 缺 | [9](desktop-parity-plan.md#p9)、[12](desktop-parity-plan.md#p12) |
-| 文件关联与自定义协议 | 缺 | 缺 | 缺 | [10](desktop-parity-plan.md#p10)、[12](desktop-parity-plan.md#p12)、[18](desktop-parity-plan.md#p18) |
+| [文件关联与自定义协议](activation.md) | 有，NSIS 安装版 | 缺 | 缺 | [10](desktop-parity-plan.md#p10)、[12](desktop-parity-plan.md#p12)、[18](desktop-parity-plan.md#p18) |
 | 更新清单签名与验证 | 有 | 有 | 缺 | [16](desktop-parity-plan.md#p16)、[18](desktop-parity-plan.md#p18) |
 | 原生宿主自动测试 | 有 | 有 | 部分 | [12](desktop-parity-plan.md#p12) |
 | 通用 WebDriver、面向应用作者的测试 SDK | 缺 | 缺 | 缺 | [17](desktop-parity-plan.md#p17) |

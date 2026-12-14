@@ -6,10 +6,11 @@
 
 ## 开发版进展
 
-- **阶段 7**　已接入[文档清理、UI 调度、定向事件与 Python 服务](plugins.md#开发版的文档生命周期与-python-服务)、安装身份和批量授权。两个插件共用的集成样例、通知与打开请求仍待后续阶段验证。
+- **阶段 7**　已接入[文档清理、UI 调度、定向事件与 Python 服务](plugins.md#开发版的文档生命周期与-python-服务)、安装身份和批量授权。两个插件共用的集成样例和通知仍待后续阶段验证。
 - **阶段 8**　[Windows 快捷键插件](global-shortcut.md)和[托盘恢复示例](../examples/global-shortcut/)可用本地产物安装。[双模式测试](../tests/e2e/test_global_shortcut.py)覆盖独立进程占用、批量回滚、跨窗口隔离、重载与退出释放。按下事件通过线程消息验证，真实键盘失焦触发与按住去重待手测。当前仅支持 `Pressed`，释放事件与其他平台仍待实现。
 - **阶段 9**　[Windows 安装器](windows-installer.md)已接入简体中文、英文、按语言选择许可、基于摘要确认和安装范围选择。已验证当前用户双模式安装及拒绝、修复、回滚和卸载。[安装器流水线](../.github/workflows/windows-installer.yml)已在 Windows Server 2025 [验证两个范围的安装生命周期](https://github.com/joker20020/serpens/actions/runs/49332809358)。Windows 11 的 UAC 交互、跨账户启动仍待验证。
-- **下一步**　阶段 10 接入文件与协议激活，阶段 11 完成通知及联合验收。
+- **阶段 10**　Windows 开发版已接入[文件关联、URL 协议、单实例转发和窗口恢复](activation.md)。[双模式回归](../tests/e2e/test_activation.py)覆盖越权、延迟订阅和重载。[安装验收](../scripts/verify-windows-activation.py)通过系统 Shell 发起文件与 URL 请求，并检查跨版本升级和卸载。
+- **下一步**　阶段 11 接入通知操作并完成联合验收。
 
 ## 交付顺序
 
@@ -90,7 +91,7 @@ Windows 先用 [RegisterHotKey](https://learn.microsoft.com/en-us/windows/win32/
 
 参考 [Tauri Windows 安装器](https://v2.tauri.app/distribute/windows-installer/)和[打包配置](https://v2.tauri.app/reference/config/)。将 [build_windows.py](../src/serpens/build_windows.py) 内的配置解析、NSIS 页面生成和系统注册拆开。保留现有 WebView2 引导、快捷方式选择、完成后启动和失败回滚。
 
-下列 TOML 中的安装器与许可已接入开发版，文件关联和协议仍为阶段 10 的草案。语言、文件类型、协议和路径都来自应用项目。旧项目省略新配置时，保持当前用户安装、现有界面语言、无许可页和无关联。
+下列 TOML 已在 Windows 开发版接入。已有窗口激活还需配置 `[app.activation]`，其 `single_instance` 默认为 `false`。语言、文件类型、协议和路径都来自应用项目。旧项目省略新配置时，保持当前用户安装、现有界面语言、无许可页和无关联。
 
 ```toml
 [build.windows.installer]

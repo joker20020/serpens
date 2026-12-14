@@ -53,4 +53,18 @@ Grant `serpens:app-info` for `version` and `serpens:window-control` for `set-tit
 
 The event module also exports `once(topic, filter, handler)`. It uses the same grants and filters as `listen`. It returns an asynchronous cancellation function and removes the subscription after the first matching handler finishes, even if the handler throws.
 
-The root entry exports `invoke`, `isSerpens`, `listen`, `once`, `getCurrentWindow`, the `app`, `tray` and `path` namespaces, and the public types. All entries share the existing desktop session.
+The root entry exports `invoke`, `isSerpens`, `listen`, `once`, `getCurrentWindow`, the `app`, `activation`, `tray` and `path` namespaces, and the public types. All entries share the existing desktop session.
+
+### Installed Windows apps
+
+```ts
+import { onOpen } from "@serpens-app/api/activation";
+
+const stop = await onOpen("url", "open-note", ({ value, requestId }) => {
+  const id = new URL(value).searchParams.get("id");
+  if (id && /^[0-9]{1,12}$/.test(id)) console.log("Received note request", requestId);
+});
+// Call await stop() when the component unmounts.
+```
+
+Configure the route in the app manifest. Grant `serpens:open-url` for its ID. The file equivalent is `onOpen("file", "note", handler)` with `serpens:open-file`. Callers receive a path or URL. File access requires separate authorization. Handle cold and subsequent launches with the same subscription, and use `requestId` to recognize redeliveries after a document reload.

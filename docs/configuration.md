@@ -66,6 +66,10 @@ isolation_host = "policy.notebook.invalid"
 
 最后两项使用 0.3.0 模板在 `sdk/bridge.js` 和 `sdk/desktop.js` 中写入的标记。旧应用升级时可对照新项目合并这两个文件，保留自己的定制。TypeScript 包直接使用当前页面的桥。IPC 协议版本、单条消息 64 KiB 上限和身份校验规则由框架统一维护。
 
+## 已安装应用的外部入口
+
+Windows 开发版通过 `[[build.file_associations]]` 与 `[[build.protocols]]` 声明系统入口。用 `[app.activation]` 配置接收窗口、单实例转发、恢复行为、容量和过期时间。入口和权限可以独立设置。[示例和字段约束](activation.md)
+
 ## 打包与系统组件
 
 开发版可在 `[build.windows.installer]` 中配置简体中文、英文、语言选择框、翻译和安装范围，在 `[build.license]` 中声明许可文本和确认规则。旧项目默认英文、当前用户安装并跳过许可页。详见 [Windows 安装器配置](windows-installer.md)。
