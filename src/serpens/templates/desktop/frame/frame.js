@@ -1,6 +1,6 @@
 "use strict";
 
-const appOrigin = "https://app.serpens.invalid";
+const appOrigin = "__SERPENS_APP_ORIGIN__";
 const encoder = new TextEncoder();
 
 window.initializeIsolation = async (encodedKey, session, windowId) => {

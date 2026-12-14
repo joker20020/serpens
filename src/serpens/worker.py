@@ -16,6 +16,8 @@ from threading import Condition
 import traceback
 import uuid
 
+from serpens.config import RuntimeSettings
+
 
 _version = 1
 _max_frame = 256 * 1024
@@ -102,9 +104,9 @@ def _terminate(process):
                 raise
 
 
-def _reap(process):
+def _reap(process, timeout_ms):
     _terminate(process)
-    process.wait(timeout=5)
+    process.wait(timeout=timeout_ms / 1000)
     if os.name == "nt":
         import ctypes
         from ctypes import wintypes
@@ -113,7 +115,7 @@ def _reap(process):
         wait.argtypes = (wintypes.HANDLE, wintypes.DWORD)
         wait.restype = wintypes.DWORD
         # A cached exit code can precede the process handle becoming signaled.
-        if wait(int(process._handle), 5000) != 0:
+        if wait(int(process._handle), timeout_ms) != 0:
             raise OSError("The worker process handle did not signal exit")
 
 
@@ -145,7 +147,8 @@ def _launch_worker():
 class WorkerPool:
     """Tracks processes during launch, execution and reap. Runtime bounds admission."""
 
-    def __init__(self):
+    def __init__(self, settings: RuntimeSettings = RuntimeSettings()):
+        self.settings = settings
         self._condition = Condition()
         self._active = {}
         self._starting = set()
@@ -198,7 +201,8 @@ class WorkerPool:
             })
             process.stdin.close()
             result = read_frame(process.stdout)
-            if process.wait(timeout=3) != 0 or result.get("v") != _version or result.get("task") != task:
+            if (process.wait(timeout=self.settings.worker_exit_timeout_ms / 1000) != 0
+                    or result.get("v") != _version or result.get("task") != task):
                 raise WorkerExited("Worker exited without a valid task result")
             if result.get("type") == "result" and "value" in result:
                 return result["value"]
@@ -210,7 +214,7 @@ class WorkerPool:
             raise WorkerExited("Worker disconnected") from error
         finally:
             try:
-                _reap(process)
+                _reap(process, self.settings.worker_shutdown_timeout_ms)
             finally:
                 try:
                     for stream in (process.stdin, process.stdout):
@@ -239,7 +243,10 @@ class WorkerPool:
         for process in active:
             _terminate(process)
         with self._condition:
-            if not self._condition.wait_for(lambda: not self._starting and not self._active, timeout=5):
+            if not self._condition.wait_for(
+                lambda: not self._starting and not self._active,
+                timeout=self.settings.worker_shutdown_timeout_ms / 1000,
+            ):
                 raise TimeoutError("Python workers did not shut down")
 
     def __enter__(self):

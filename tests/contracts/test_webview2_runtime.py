@@ -38,6 +38,7 @@ def test_only_missing_runtime_triggers_download(monkeypatch):
 def test_missing_runtime_bootstraps_only_after_verification(monkeypatch, signature_valid):
     from serpens.host import webview2_runtime as runtime
 
+    options = runtime.WebView2Settings(request_timeout_seconds=17)
     actions = []
     downloaded = []
     loader = Path("loader.dll")
@@ -49,18 +50,21 @@ def test_missing_runtime_bootstraps_only_after_verification(monkeypatch, signatu
             raise runtime.WebView2RuntimeMissing("missing")
         return "145.0.0.0"
 
-    def download(path):
+    def download(path, settings):
+        assert settings.request_timeout_seconds == 17
         actions.append("download")
         downloaded.append(path)
         path.write_bytes(b"bootstrapper")
 
-    def verify(path):
+    def verify(path, settings):
+        assert settings.request_timeout_seconds == 17
         actions.append("verify")
         assert path.read_bytes() == b"bootstrapper"
         if not signature_valid:
             raise OSError("invalid Authenticode signature")
 
-    def install(path):
+    def install(path, settings):
+        assert settings.request_timeout_seconds == 17
         actions.append("install")
         assert path == downloaded[0]
 
@@ -70,11 +74,11 @@ def test_missing_runtime_bootstraps_only_after_verification(monkeypatch, signatu
     monkeypatch.setattr(runtime, "_run_bootstrapper", install)
 
     if signature_valid:
-        assert runtime.ensure_runtime(loader) == "145.0.0.0"
+        assert runtime.ensure_runtime(loader, options) == "145.0.0.0"
         assert actions == ["probe", "download", "verify", "install", "probe"]
     else:
         with pytest.raises(OSError, match="invalid Authenticode signature"):
-            runtime.ensure_runtime(loader)
+            runtime.ensure_runtime(loader, options)
         assert actions == ["probe", "download", "verify"]
     assert not downloaded[0].parent.exists()
 
@@ -197,7 +201,8 @@ def test_cli_limits_runtime_installation_to_windows_dev(monkeypatch, tmp_path, a
 
     monkeypatch.setattr(cli.sys, "argv", ["serpens", action, "--project", str(tmp_path)])
     monkeypatch.setattr(cli.sys, "prefix", str(tmp_path))
-    config = SimpleNamespace(root=tmp_path, environment=lambda: tmp_path)
+    config = SimpleNamespace(root=tmp_path, environment=lambda: tmp_path, build=cli.ProjectConfig.build,
+                             webview2=cli.ProjectConfig.webview2)
     monkeypatch.setattr(cli.ProjectConfig, "load", lambda *args, **kwargs: config)
     monkeypatch.setattr(cli, "_target", lambda: platform)
     monkeypatch.setattr(cli, "_loader", lambda: Path("loader.dll") if platform == "windows" else None)
@@ -205,7 +210,7 @@ def test_cli_limits_runtime_installation_to_windows_dev(monkeypatch, tmp_path, a
     monkeypatch.setattr(cli, "prepare_plugins", lambda *args, **kwargs: object())
     monkeypatch.setattr(bundle, "check_site", lambda path: None)
     calls = []
-    monkeypatch.setattr(runtime, "ensure_runtime", lambda loader: calls.append("ensure"))
+    monkeypatch.setattr(runtime, "ensure_runtime", lambda loader, settings: calls.append("ensure"))
     monkeypatch.setattr(cli, "_launch", lambda *args, **kwargs: calls.append("launch"))
     monkeypatch.setattr(cli, "_diagnose", lambda *args: calls.append("doctor") or {})
     monkeypatch.setattr(bundle, "build", lambda *args: calls.append("build"))
@@ -224,6 +229,8 @@ def test_installed_runtime_commands(monkeypatch, tmp_path, option, platform, cal
     from serpens import __main__ as cli
     from serpens.host import webview2_runtime as runtime
 
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app" / "serpens.toml").write_text("[webview2]\ninstall_timeout_seconds = 180\n")
     monkeypatch.setattr(cli.sys, "argv", ["launch.py", option])
     monkeypatch.setattr(cli.sys, "platform", platform)
     probe = Mock(return_value="145.0.0.0")
@@ -234,6 +241,8 @@ def test_installed_runtime_commands(monkeypatch, tmp_path, option, platform, cal
     loader = tmp_path / "tools" / "WebView2Loader.dll"
     for name, function in (("probe", probe), ("ensure", ensure)):
         if called == name:
-            function.assert_called_once_with(loader)
+            settings = runtime.WebView2Settings(install_timeout_seconds=180)
+            args = (loader, settings) if name == "ensure" else (loader,)
+            function.assert_called_once_with(*args)
         else:
             function.assert_not_called()

@@ -95,3 +95,93 @@ allow = ["personal"]
         Authority.parse(base.replace(b"notes:read", b"reader"), permissions={"notes:read"})
     with pytest.raises(ValueError, match="platforms"):
         Authority.parse(base.replace(b'["windows"]', b'["windwos"]'))
+
+
+@pytest.mark.parametrize("option", [
+    'app_host = "https://web.invalid"', 'app_host = "web.invalid:8000"',
+    'sdk_host = "remote.example.com"', 'app_host = "sdk.serpens.invalid"',
+    'app_host = "bad..invalid"', 'app_host = "web.invalid/path"',
+    'isolation_host = 3', 'unknown_host = "demo.invalid"',
+])
+def test_webview_origins_reject_invalid_or_shared_hosts(tmp_path, option):
+    (tmp_path / "serpens.toml").write_text(f"[security.origins]\n{option}\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="security.origins"):
+        ProjectConfig.load(tmp_path)
+
+
+@pytest.mark.parametrize("option", ["width = true", "height = -1", "width = 0", "startup_timeout_ms = 0"])
+def test_invalid_window_options(tmp_path, option):
+    (tmp_path / "serpens.toml").write_text(f"[app]\n{option}\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="app"):
+        ProjectConfig.load(tmp_path)
+
+
+@pytest.mark.parametrize("settings", [
+    "[runtime]\nworkers = 0", "[runtime]\ncapacity = true", "[runtime]\ntypo = 1",
+    "[build]\nfrontend_dist = '../outside'", "[build]\noutput_dir = '.'",
+    "[build]\ncategory = 'Utility;Other'", '[build]\nmaintainer = "Developer\\nDepends: malicious"',
+    "[build]\nnsis_timeout_seconds = -2", "[webview2]\ninstall_timeout_seconds = 0",
+])
+def test_invalid_runtime_and_build_settings_are_rejected(tmp_path, settings):
+    (tmp_path / "serpens.toml").write_text(settings, encoding="utf-8")
+    with pytest.raises(ValueError, match="runtime|build|webview2"):
+        ProjectConfig.load(tmp_path)
+
+
+def test_runtime_settings_reach_the_session_and_scaffold(tmp_path):
+    from serpens.app import UiQueue
+    from serpens.ipc.protocol import Session
+    from serpens.runtime import Runtime
+    from serpens.scaffold import create_project
+
+    desktop = create_project(tmp_path / "sample", template="vanilla", desktop_only=False,
+                             framework_wheel=None, npm_cli=None) / "src-serpens"
+    with (desktop / "serpens.toml").open("a", encoding="utf-8") as file:
+        file.write("""
+[runtime]
+workers = 1
+capacity = 2
+ui_queue_capacity = 1
+max_resources = 1
+max_page_size = 1
+request_timeout_ms = 7111
+startup_notice_ms = 12222
+[build]
+frontend_dist = "web/out"
+output_dir = "out"
+[security.origins]
+sdk_host = "assets.example.invalid"
+""")
+    project = ProjectConfig.load(desktop)
+    assert project.frontend_settings()["frontendDist"] == "web/out"
+    assert project.frontend_settings()["outputDir"] == "out"
+    assert project.needs_rendering
+    for name, expected in [("bridge.js", b"7111"), ("desktop.js", b"12222"),
+                           ("startup.html", b"https://assets.example.invalid/serpens.png")]:
+        source = (desktop / "sdk" / name).read_bytes()
+        assert b"__SERPENS_" not in source
+        assert expected in project.render_asset(source, project.origins)
+    queue = UiQueue(project.runtime.ui_queue_capacity)
+    queue.submit(lambda: None)
+    with pytest.raises(RuntimeError, match="busy"):
+        queue.submit(lambda: None).result()
+    queue.close()
+    with Runtime(settings=project.runtime) as runtime:
+        session = Session("brownfield", "main", Peer("main", "windows", "app"),
+                          Authority(()), [], {}, {}, runtime)
+        handle = session.resources.add([1, 2])
+        with pytest.raises(RuntimeError, match="limit"):
+            session.resources.add([])
+        with pytest.raises(ValueError, match="page"):
+            session.resources.page(handle, 0, 2)
+        session.close()
+
+
+def test_virtual_host_rendering_uses_exact_origins_in_one_pass():
+    from serpens.origins import WebOrigins
+
+    origins = WebOrigins.load({"sdk_host": "app.serpens.invalid", "app_host": "sdk.serpens.invalid"})
+    source = b"https://sdk.serpens.invalid/desktop.js https://app.serpens.invalid/ https://app.serpens.invalid.example/"
+    assert origins.render(source) == (
+        b"https://app.serpens.invalid/desktop.js https://sdk.serpens.invalid/ https://app.serpens.invalid.example/"
+    )

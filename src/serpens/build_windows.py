@@ -8,12 +8,14 @@ import shutil
 import subprocess
 import tempfile
 
+from serpens.config import BuildSettings
+
 
 def _literal(path):
     return str(path).replace("$", "$$").replace('"', '$\\"')
 
 
-def _script(bundle, target, package_id, version, payload, *, title=None, icon=None):
+def _script(bundle, target, package_id, version, payload, *, title=None, icon=None, settings=BuildSettings()):
     files = _literal(bundle / "*")
     output = _literal(target)
     name = _literal(title or package_id)
@@ -162,7 +164,7 @@ Section "Application files"
   System::Call 'kernel32::OpenProcess(i 0x00100000, i 0, i r1) p .r2 ?e'
   Pop $3
   StrCmp $2 "0" process_gone
-  System::Call 'kernel32::WaitForSingleObject(p r2, i 60000) i .r3'
+  System::Call 'kernel32::WaitForSingleObject(p r2, i {settings.update_exit_timeout_ms}) i .r3'
   System::Call 'kernel32::CloseHandle(p r2)'
   StrCmp $3 "0" lock_install update_failed
 process_gone:
@@ -274,7 +276,8 @@ SectionEnd
 
 
 def build_installer(bundle: Path, output: Path, package_id: str, version: str, *,
-                    title: str | None = None, icon: Path | None = None) -> Path:
+                    title: str | None = None, icon: Path | None = None,
+                    settings: BuildSettings = BuildSettings()) -> Path:
     if not re.fullmatch(r"[a-z][a-z0-9-]+", package_id) or not re.fullmatch(r"\d+\.\d+\.\d+", version):
         raise ValueError("Invalid installer name or version")
     configured = os.getenv("SERPENS_MAKENSIS")
@@ -293,8 +296,9 @@ def build_installer(bundle: Path, output: Path, package_id: str, version: str, *
         environment["TEMP"] = environment["TMP"] = str(temporary)
         target = temporary / output.name
         script = temporary / "install.nsi"
-        script.write_text(_script(bundle, target, package_id, version, f"payload-{token}", title=title, icon=icon),
+        script.write_text(_script(bundle, target, package_id, version, f"payload-{token}", title=title, icon=icon,
+                                  settings=settings),
                           encoding="utf-8-sig")
-        subprocess.run([str(compiler), "/V2", str(script)], env=environment, check=True, timeout=180)
+        subprocess.run([str(compiler), "/V2", str(script)], env=environment, check=True, timeout=settings.nsis_timeout_seconds)
         target.replace(output)
     return output

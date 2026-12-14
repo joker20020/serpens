@@ -20,8 +20,10 @@ def test_vite_project_preserves_official_frontend_and_uses_local_packages(tmp_pa
     wheel.touch()
     cli = tmp_path / "serpens-app-cli-0.1.0.tgz"
     cli.touch()
+    api = tmp_path / "serpens-app-api.tgz"
+    api.touch()
     monkeypatch.setattr(sys, "argv", ["serpens", "init", str(destination), "--template", template,
-                                     "--framework-wheel", str(wheel), "--npm-cli", str(cli)])
+                                     "--framework-wheel", str(wheel), "--npm-cli", str(cli), "--npm-api", str(api)])
 
     assert main() == 0
 
@@ -46,6 +48,7 @@ def test_vite_project_preserves_official_frontend_and_uses_local_packages(tmp_pa
     assert Path(project["tool"]["uv"]["sources"]["serpens-desktop"]["path"]) == wheel
     assert package["scripts"]["serpens"] == "serpens"
     assert package["devDependencies"]["@serpens-app/cli"] == f"file:{cli.as_posix()}"
+    assert package["dependencies"]["@serpens-app/api"] == f"file:{api.as_posix()}"
     assert dependency in package["dependencies"]
     assert (destination / source).is_file()
     assert (destination / "LICENSE-vite.txt").is_file()

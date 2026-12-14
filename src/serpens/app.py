@@ -8,6 +8,7 @@ from pathlib import Path
 from queue import Empty, Full, Queue
 from threading import Lock
 
+from serpens.config import RuntimeSettings
 from serpens.ipc.protocol import Command, Topic
 from serpens.paths import AppPaths
 from serpens.worker import WorkerEntry
@@ -53,7 +54,9 @@ class App:
             except FileNotFoundError:
                 return None
 
-        self.commands[_PATH_COMMAND] = Command(_PATH_PERMISSION, "directory", {"directory": str}, resolve_directory)
+        self.commands[_PATH_COMMAND] = Command(
+            _PATH_PERMISSION, "directory", {"directory": str}, resolve_directory, nullable=True,
+        )
         self._paths = paths
 
     def command(self, name: str, *, permission: str, scope: str, params: Mapping[str, type],
@@ -111,8 +114,8 @@ class AppHandle:
 class UiQueue:
     """Multithreaded callers enqueue brief operations for the owning GUI thread."""
 
-    def __init__(self):
-        self._queue: Queue = Queue(maxsize=64)
+    def __init__(self, capacity=RuntimeSettings.ui_queue_capacity):
+        self._queue: Queue = Queue(maxsize=capacity)
         self._lock = Lock()
         self._closed = False
 
@@ -129,7 +132,7 @@ class UiQueue:
         return future
 
     def drain(self) -> None:
-        for _ in range(64):
+        for _ in range(self._queue.maxsize):
             try:
                 future, callback = self._queue.get_nowait()
             except Empty:

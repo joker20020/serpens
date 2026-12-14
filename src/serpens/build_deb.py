@@ -6,6 +6,8 @@ import shutil
 import subprocess
 from tempfile import TemporaryDirectory
 
+from serpens.config import BuildSettings
+
 
 _PACKAGE_ID = re.compile(r"[a-z0-9][a-z0-9+.-]+")
 _VERSION = re.compile(r"[0-9][a-zA-Z0-9.+:~-]*")
@@ -13,7 +15,7 @@ _VERSION = re.compile(r"[0-9][a-zA-Z0-9.+:~-]*")
 
 def build_deb(
     bundle: Path, output: Path, *, package_id: str, version: str,
-    title: str | None = None, icon: Path | None = None,
+    title: str | None = None, icon: Path | None = None, settings: BuildSettings = BuildSettings(),
 ) -> Path:
     """Package an Ubuntu amd64 bundle, with an optional icon relative to bundle/app."""
     if not _PACKAGE_ID.fullmatch(package_id):
@@ -37,7 +39,7 @@ def build_deb(
         package = Path(work_dir).resolve() / "package"
         installed = package / "opt" / package_id
         shutil.copytree(bundle, installed, symlinks=True)
-        _write_metadata(package, package_id, version, title, icon)
+        _write_metadata(package, package_id, version, title, icon, settings)
         _set_permissions(package, installed)
         (installed / "runtime" / "bin" / "python3").chmod(0o755)
 
@@ -62,18 +64,20 @@ def _desktop_value(value: str) -> str:
     return re.sub(r"^ +| +$", lambda spaces: r"\s" * len(spaces[0]), escaped)
 
 
-def _write_metadata(package: Path, package_id: str, version: str, title: str | None, icon: Path | None) -> None:
+def _write_metadata(package: Path, package_id: str, version: str, title: str | None, icon: Path | None,
+                    settings: BuildSettings) -> None:
+    description = settings.description or f"{package_id} desktop application"
     control = package / "DEBIAN" / "control"
     control.parent.mkdir()
     control.write_text(
         f"Package: {package_id}\n"
         f"Version: {version}\n"
         "Architecture: amd64\n"
-        "Maintainer: Serpens\n"
+        f"Maintainer: {settings.maintainer}\n"
         "Section: utils\n"
         "Priority: optional\n"
         "Depends: gir1.2-gtk-4.0, gir1.2-webkit-6.0, python3-gi\n"
-        f"Description: {package_id} desktop application\n",
+        f"Description: {description}\n",
         encoding="utf-8", newline="\n",
     )
 
@@ -103,7 +107,7 @@ def _write_metadata(package: Path, package_id: str, version: str, title: str | N
         f"{icon_entry}"
         f"Exec=/usr/bin/{package_id}\n"
         "Terminal=false\n"
-        "Categories=Utility;\n",
+        f"Categories={settings.category};\n",
         encoding="utf-8", newline="\n",
     )
 

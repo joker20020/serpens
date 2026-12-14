@@ -4,7 +4,7 @@ from serpens.plugins import prepare_plugins
 from serpens.scaffold import create_project
 
 
-def test_desktop_paths_are_scoped_by_directory_and_window(native, tmp_path):
+def test_desktop_paths_are_scoped_by_directory_and_window(native, tmp_path, monkeypatch):
     project = tmp_path / "path-acceptance"
     desktop = create_project(project, template="vanilla", desktop_only=False,
                              framework_wheel=None, npm_cli=None) / "src-serpens"
@@ -53,6 +53,12 @@ deny = ["videos"]
             main, settings = host.windows["main"], host.windows["settings"]
             assert {method: main.run(f"await window.serpens.path.{method}()") for method in directories} == expected
             assert settings.run("await window.serpens.path.documentDir()") == expected["documentDir"]
+
+            def unavailable(*_):
+                raise FileNotFoundError("Directory disabled")
+
+            monkeypatch.setattr(type(app.paths), "resolve", unavailable)
+            assert main.run("await window.serpens.path.audioDir() === null") is True
             for method in ("appDataDir", "videoDir"):
                 denial = f"await window.serpens.path.{method}().catch(error => error.message)"
                 assert settings.run(denial) == "PERMISSION_DENIED"

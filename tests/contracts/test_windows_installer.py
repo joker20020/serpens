@@ -40,6 +40,14 @@ def test_windows_installer_ensures_runtime_before_publishing_and_on_repair(tmp_p
     assert "WriteUninstaller" in publish
 
 
+def test_update_wait_uses_project_timeout(tmp_path):
+    from serpens.config import BuildSettings
+
+    script = _script(tmp_path, tmp_path / "setup.exe", "demo", "1.0.0", "payload-test",
+                     settings=BuildSettings.load({"update_exit_timeout_ms": 42000}))
+    assert "WaitForSingleObject(p r2, i 42000)" in script
+
+
 def test_windows_installer_exposes_optional_shortcuts_and_finish_launch(tmp_path):
     script = _script(tmp_path, tmp_path / "setup.exe", "demo", "1.0.0", "payload-test")
     assert '!include "MUI2.nsh"' in script

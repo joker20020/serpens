@@ -1,4 +1,4 @@
-const isolationOrigin = "https://isolation.serpens.invalid";
+const isolationOrigin = "__SERPENS_ISOLATION_ORIGIN__";
 
 export class Bridge {
   #native = window.chrome.webview;
@@ -67,7 +67,7 @@ export class Bridge {
   }
 
   #request(message, onResult, options = {}) {
-    const { signal, timeoutMs = 5000 } = options;
+    const { signal, timeoutMs = /* serpens:request_timeout_ms */ __SERPENS_REQUEST_TIMEOUT_MS__ } = options;
     return new Promise((resolve, reject) => {
       let id;
       const settle = (callback, value) => {

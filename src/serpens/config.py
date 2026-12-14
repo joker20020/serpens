@@ -1,9 +1,24 @@
 """Load the desktop project configuration without importing application code."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from pathlib import Path
 import re
 import tomllib
+
+from serpens.origins import DEFAULT_ORIGINS, WebOrigins
+
+
+DEFAULT_APP_VERSION = "0.1.0"
+DEFAULT_WIDTH = 640
+DEFAULT_HEIGHT = 480
+DEFAULT_STARTUP_TIMEOUT_MS = 12000
+
+
+def _positive_int(table, key, default, section="app", maximum=2_147_483_647):
+    value = table.get(key, default)
+    if type(value) is not int or not 1 <= value <= maximum:
+        raise ValueError(f"{section}.{key} must be an integer from 1 to {maximum}")
+    return value
 
 
 _name = re.compile(r"[a-zA-Z][a-zA-Z0-9_-]*")
@@ -30,6 +45,82 @@ def _icon(root: Path, icons: dict, platform: str, suffix: str) -> Path | None:
 
 
 @dataclass(frozen=True)
+class RuntimeSettings:
+    workers: int = 4
+    capacity: int = 32
+    ui_queue_capacity: int = 64
+    ui_batch_size: int = 64
+    ui_idle_ms: int = 5
+    tray_registration_timeout_ms: int = 1500
+    trace_limit: int = 1024
+    max_pending_commands: int = 8
+    max_subscriptions: int = 32
+    max_pending_events: int = 16
+    max_resources: int = 64
+    max_page_size: int = 256
+    linux_outbox_capacity: int = 64
+    worker_exit_timeout_ms: int = 3000
+    worker_shutdown_timeout_ms: int = 5000
+    async_shutdown_timeout_ms: int = 2000
+    request_timeout_ms: int = 5000
+    startup_notice_ms: int = 10000
+
+    @classmethod
+    def load(cls, table):
+        return _integer_settings(cls, table, "runtime")
+
+
+@dataclass(frozen=True)
+class WebView2Settings:
+    request_timeout_seconds: int = 10
+    download_timeout_seconds: int = 45
+    signature_timeout_seconds: int = 30
+    install_timeout_seconds: int = 300
+
+    @classmethod
+    def load(cls, table):
+        return _integer_settings(cls, table, "webview2")
+
+
+def _integer_settings(cls, table, section):
+    if not isinstance(table, dict) or table.keys() - {item.name for item in fields(cls)}:
+        raise ValueError(f"Invalid {section} setting")
+    return cls(**{item.name: _positive_int(table, item.name, item.default, section)
+                  for item in fields(cls)})
+
+
+@dataclass(frozen=True)
+class BuildSettings:
+    frontend_dist: str = "dist"
+    output_dir: str = ".artifacts/dist"
+    nsis_timeout_seconds: int = 180
+    update_exit_timeout_ms: int = 60000
+    maintainer: str = "Serpens"
+    description: str | None = None
+    category: str = "Utility"
+
+    @classmethod
+    def load(cls, table):
+        if not isinstance(table, dict) or table.keys() - {item.name for item in fields(cls)}:
+            raise ValueError("Invalid build setting")
+        for key in ("frontend_dist", "output_dir"):
+            value = table.get(key, getattr(cls, key))
+            if (not isinstance(value, str) or not value.strip() or Path(value).anchor
+                    or not Path(value).parts or ".." in Path(value).parts):
+                raise ValueError(f"build.{key} must name a relative subdirectory")
+        for key in ("maintainer", "description", "category"):
+            if key in table:
+                value = table[key]
+                if not isinstance(value, str) or not value.strip() or any(ord(c) < 32 for c in value):
+                    raise ValueError(f"build.{key} must be a non-empty single line")
+        if not re.fullmatch(r"[A-Za-z][A-Za-z0-9-]*", table.get("category", cls.category)):
+            raise ValueError("build.category must be a desktop category identifier")
+        _positive_int(table, "nsis_timeout_seconds", cls.nsis_timeout_seconds, "build")
+        _positive_int(table, "update_exit_timeout_ms", cls.update_exit_timeout_ms, "build")
+        return cls(**table)
+
+
+@dataclass(frozen=True)
 class ProjectConfig:
     root: Path
     mode: str
@@ -40,12 +131,39 @@ class ProjectConfig:
     plugins: tuple[tuple[str, str], ...] = ()
     process_commands: tuple[tuple[str, tuple[str, ...]], ...] = ()
     package_id: str = "serpens-app"
-    version: str = "0.1.0"
+    version: str = DEFAULT_APP_VERSION
     verify: str | None = None
     title: str | None = None
     windows_icon: Path | None = None
     linux_icon: Path | None = None
     minimize_to_tray: bool = False
+    width: int = DEFAULT_WIDTH
+    height: int = DEFAULT_HEIGHT
+    startup_timeout_ms: int = DEFAULT_STARTUP_TIMEOUT_MS
+    origins: WebOrigins = DEFAULT_ORIGINS
+    runtime: RuntimeSettings = RuntimeSettings()
+    build: BuildSettings = BuildSettings()
+    webview2: WebView2Settings = WebView2Settings()
+
+    def frontend_settings(self) -> dict[str, str]:
+        # Keep staged assets portable. The host renders these aliases for its engine at load time.
+        return {"mode": self.mode, "frontendDist": self.build.frontend_dist,
+                "outputDir": self.build.output_dir, "sdkOrigin": DEFAULT_ORIGINS.sdk,
+                "isolationOrigin": DEFAULT_ORIGINS.isolation}
+
+    def render_asset(self, data: bytes, origins: WebOrigins) -> bytes:
+        data = origins.render(data)
+        for key in ("request_timeout_ms", "startup_notice_ms"):
+            tag = f"/* serpens:{key} */ ".encode()
+            data = data.replace(tag + str(getattr(RuntimeSettings, key)).encode(),
+                                tag + str(getattr(self.runtime, key)).encode())
+        return data
+
+    @property
+    def needs_rendering(self) -> bool:
+        return (self.origins != DEFAULT_ORIGINS
+                or self.runtime.request_timeout_ms != RuntimeSettings.request_timeout_ms
+                or self.runtime.startup_notice_ms != RuntimeSettings.startup_notice_ms)
 
     def window_title(self, label: str) -> str:
         return self.title or f"Serpens · {label}"
@@ -63,7 +181,11 @@ class ProjectConfig:
         data = tomllib.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
         app = data.get("app", {})
         security = data.get("security", {})
+        if not isinstance(app, dict) or not isinstance(security, dict):
+            raise ValueError("app and security must be TOML tables")
         ipc = security.get("ipc", {})
+        if not isinstance(ipc, dict):
+            raise ValueError("security.ipc must be a TOML table")
         mode = ipc.get("mode", "brownfield") if mode is None else mode
         if mode not in ("brownfield", "isolation"):
             raise ValueError("security.ipc.mode must be brownfield or isolation")
@@ -77,8 +199,8 @@ class ProjectConfig:
         entry = app.get("entry")
         if entry is not None and (not isinstance(entry, str) or _entry.fullmatch(entry) is None):
             raise ValueError("app.entry must be module:factory")
-        package_id = app.get("id", "serpens-app")
-        version = app.get("version", "0.1.0")
+        package_id = app.get("id", cls.package_id)
+        version = app.get("version", cls.version)
         verify = app.get("verify")
         if not isinstance(package_id, str) or not re.fullmatch(r"[a-z][a-z0-9-]+", package_id):
             raise ValueError("app.id must contain lowercase letters, digits or hyphens")
@@ -124,4 +246,11 @@ class ProjectConfig:
             title=title, windows_icon=_icon(root, icons, "windows", ".ico"),
             linux_icon=_icon(root, icons, "linux", ".png"),
             minimize_to_tray=minimize_to_tray,
+            width=_positive_int(app, "width", DEFAULT_WIDTH, maximum=32767),
+            height=_positive_int(app, "height", DEFAULT_HEIGHT, maximum=32767),
+            startup_timeout_ms=_positive_int(app, "startup_timeout_ms", DEFAULT_STARTUP_TIMEOUT_MS),
+            origins=WebOrigins.load(security.get("origins", {})),
+            runtime=RuntimeSettings.load(data.get("runtime", {})),
+            build=BuildSettings.load(data.get("build", {})),
+            webview2=WebView2Settings.load(data.get("webview2", {})),
         )

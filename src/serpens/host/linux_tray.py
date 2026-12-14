@@ -10,7 +10,6 @@ _ITEM_PATH = "/StatusNotifierItem"
 _MENU_PATH = "/MenuBar"
 _DBUS = "org.freedesktop.DBus"
 _PROPERTIES = f"{_DBUS}.Properties"
-_TIMEOUT_MS = 1500
 _instances = count(1)
 
 _ITEM = """
@@ -82,7 +81,8 @@ def _icon_pixmap(GLib, filename):
 class StatusNotifierItem:
     """Own one registration on a private connection, released when the window returns."""
 
-    def __init__(self, Gio, GLib, app_id, title, icon, *, hide, unavailable, restore, quit):
+    def __init__(self, Gio, GLib, app_id, title, icon, *, hide, unavailable, restore, quit, timeout_ms):
+        self.timeout_ms = timeout_ms
         self.Gio, self.GLib = Gio, GLib
         self.hide, self.unavailable, self.restore, self.quit = hide, unavailable, restore, quit
         self.name = f"org.kde.StatusNotifierItem-{os.getpid()}-{next(_instances)}"
@@ -119,7 +119,7 @@ class StatusNotifierItem:
         except self.GLib.Error:
             self.fail()
             return
-        self.timeout = self.GLib.timeout_add(_TIMEOUT_MS, self.expire)
+        self.timeout = self.GLib.timeout_add(self.timeout_ms, self.expire)
         flags = self.Gio.DBusConnectionFlags
         self.Gio.DBusConnection.new_for_address(
             address, flags.AUTHENTICATION_CLIENT | flags.MESSAGE_BUS_CONNECTION,
@@ -194,7 +194,7 @@ class StatusNotifierItem:
         self.connection.call(
             destination, path, interface, method, self.GLib.Variant(signature, args),
             self.GLib.VariantType.new(reply_type), self.Gio.DBusCallFlags.NO_AUTO_START,
-            _TIMEOUT_MS, self.cancel, completed, None,
+            self.timeout_ms, self.cancel, completed, None,
         )
 
     def name_acquired(self, response):

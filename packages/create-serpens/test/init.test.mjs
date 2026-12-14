@@ -17,8 +17,10 @@ test("uses the same local wheel for bootstrap and the new uv project", () => {
   assert.deepEqual(generatorArguments(["my-app", "--template=vue"], {
     SERPENS_FRAMEWORK_WHEEL: wheel,
     SERPENS_NPM_CLI: "file:/tmp/serpens-cli.tgz",
+    SERPENS_NPM_API: "file:/tmp/serpens-api.tgz",
   }), [
     "tool", "run", "--from", wheel, "serpens", "init", "my-app", "--template=vue",
     "--framework-wheel", wheel, "--npm-cli", "file:/tmp/serpens-cli.tgz",
+    "--npm-api", "file:/tmp/serpens-api.tgz",
   ]);
 });

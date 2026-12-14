@@ -12,13 +12,12 @@ from urllib.error import URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, build_opener
 
+from serpens.config import WebView2Settings
+
 
 # Microsoft WebView2 Samples uses this link for the Evergreen bootstrapper.
 BOOTSTRAPPER_URL = "https://go.microsoft.com/fwlink/p/?LinkId=2124703"
 DOWNLOAD_LIMIT = 8 * 1024 * 1024
-DOWNLOAD_TIMEOUT = 45
-SIGNATURE_TIMEOUT = 30
-INSTALL_TIMEOUT = 300
 _EVERGREEN_CLIENT = r"Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
 
 
@@ -51,7 +50,7 @@ def _evergreen_registered() -> bool:
     return False
 
 
-def ensure_runtime(loader: Path) -> str:
+def ensure_runtime(loader: Path, settings=WebView2Settings()) -> str:
     try:
         return probe_runtime(loader)
     except WebView2RuntimeMissing:
@@ -59,9 +58,9 @@ def ensure_runtime(loader: Path) -> str:
 
     with tempfile.TemporaryDirectory(prefix="serpens-webview2-") as directory:
         installer = Path(directory) / "MicrosoftEdgeWebview2Setup.exe"
-        _download_bootstrapper(installer)
-        _verify_microsoft_signature(installer)
-        _run_bootstrapper(installer)
+        _download_bootstrapper(installer, settings)
+        _verify_microsoft_signature(installer, settings)
+        _run_bootstrapper(installer, settings)
 
     try:
         return probe_runtime(loader)
@@ -78,12 +77,12 @@ class _HTTPSRedirects(HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def _download_bootstrapper(installer: Path) -> None:
-    deadline = time.monotonic() + DOWNLOAD_TIMEOUT
+def _download_bootstrapper(installer: Path, settings=WebView2Settings()) -> None:
+    deadline = time.monotonic() + settings.download_timeout_seconds
     downloaded = 0
     try:
         opener = build_opener(_HTTPSRedirects())
-        with opener.open(BOOTSTRAPPER_URL, timeout=10) as response, installer.open("xb") as file:
+        with opener.open(BOOTSTRAPPER_URL, timeout=settings.request_timeout_seconds) as response, installer.open("xb") as file:
             while True:
                 chunk = response.read1(64 * 1024)
                 if time.monotonic() > deadline:
@@ -112,7 +111,7 @@ def _system_powershell() -> Path:
     return Path(buffer.value) / "WindowsPowerShell" / "v1.0" / "powershell.exe"
 
 
-def _verify_microsoft_signature(installer: Path) -> None:
+def _verify_microsoft_signature(installer: Path, settings=WebView2Settings()) -> None:
     powershell = _system_powershell()
     command = r"""
 $ErrorActionPreference = 'Stop'
@@ -132,7 +131,7 @@ exit 0
     try:
         result = subprocess.run(
             [str(powershell), "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", command],
-            env=environment, timeout=SIGNATURE_TIMEOUT, capture_output=True, check=False,
+            env=environment, timeout=settings.signature_timeout_seconds, capture_output=True, check=False,
         )
     except (OSError, subprocess.TimeoutExpired) as error:
         raise OSError("Could not verify the WebView2 bootstrapper's Authenticode signature") from error
@@ -140,10 +139,10 @@ exit 0
         raise OSError("The WebView2 bootstrapper lacks a valid Microsoft Authenticode signature")
 
 
-def _run_bootstrapper(installer: Path) -> None:
+def _run_bootstrapper(installer: Path, settings=WebView2Settings()) -> None:
     try:
         result = subprocess.run(
-            [str(installer), "/silent", "/install"], timeout=INSTALL_TIMEOUT, check=False,
+            [str(installer), "/silent", "/install"], timeout=settings.install_timeout_seconds, check=False,
         )
     except subprocess.TimeoutExpired as error:
         raise OSError("Microsoft's WebView2 Evergreen Runtime setup timed out") from error

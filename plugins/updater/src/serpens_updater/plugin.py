@@ -58,7 +58,7 @@ class UpdaterPlugin:
             if sys.platform == "win32":
                 windows_install(self.config, path)
             else:
-                linux_install(self.config, path, release)
+                linux_install(self.config, path, release, self.settings)
 
         return self.updater.install(version, launch, context.app.quit)
 

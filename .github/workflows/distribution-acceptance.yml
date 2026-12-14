@@ -30,6 +30,9 @@ jobs:
           mkdir -p "$archives"
           uv build --no-sources --wheel --out-dir "$archives"
           uv build --wheel --out-dir "$archives" examples/plugins/notes
+          npm ci --prefix packages/api --ignore-scripts --no-audit --no-fund
+          npm test --prefix packages/api
+          npm pack ./packages/api --ignore-scripts --pack-destination "$archives"
           npm pack ./packages/cli --ignore-scripts --pack-destination "$archives"
           npm pack ./packages/create-serpens --ignore-scripts --pack-destination "$archives"
           cp .github/scripts/{run-distribution-acceptance,run-ubuntu-desktop,run-with-diagnostics}.sh "$archives"

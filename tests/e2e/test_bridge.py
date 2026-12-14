@@ -191,3 +191,36 @@ def test_configured_mode_and_missing_isolation_assets(native, tmp_path):
             assert app.mode == "isolation"
             assert not any(row["stage"] == "handler" for row in app.trace)
         native.report["missing_policy"] = "startup_blocked"
+
+
+def test_configured_origins_keep_ipc_bound_to_the_project(native, tmp_path):
+    project = shutil.copytree(EXAMPLE, tmp_path / "custom")
+    config = project / "serpens.toml"
+    original = config.read_text(encoding="utf-8")
+    config.write_text(original.replace("[app]", "[app]\nwidth = 820\nheight = 590") + """
+[security.origins]
+app_host = "ui.sample.invalid"
+sdk_host = "bridge.sample.invalid"
+isolation_host = "policy.sample.invalid"
+""", encoding="utf-8")
+    sdk = project / "sdk/bridge.js"
+    source = sdk.read_bytes()
+    with native.running(make_app(native, project, tmp_path / "profile", native.mode)) as host:
+        main = host.windows["main"]
+        scheme = "https" if native.platform == "windows" else "serpens"
+        url = f"{scheme}://ui.sample.invalid/index.html"
+        assert main.evaluate("location.href") == url
+        assert main.evaluate("document.querySelector('script[src]').src").startswith(
+            f"{scheme}://bridge.sample.invalid/"
+        )
+        if native.mode == "isolation":
+            assert main.evaluate("document.querySelector('#serpens-isolation').src").startswith(
+                f"{scheme}://policy.sample.invalid/index.html"
+            )
+        assert main.run("await window.test.read('personal')")["title"] == "Plan"
+        assert main.run("await window.test.read('private')") == "PERMISSION_DENIED"
+        main.evaluate(f"location.href = '{scheme}://app.serpens.invalid/index.html'; null")
+        assert main.evaluate("location.href") == url
+        main.reload()
+        assert main.run("await window.test.read('personal')")["title"] == "Plan"
+    assert sdk.read_bytes() == source

@@ -9,10 +9,13 @@ import tempfile
 import sys
 
 from serpens._files import publish_directory
+from serpens.config import DEFAULT_APP_VERSION, DEFAULT_HEIGHT, DEFAULT_WIDTH, RuntimeSettings
+from serpens.origins import DEFAULT_ORIGINS
 
 
 DISTRIBUTION = "serpens-desktop"
 NPM_CLI = "@serpens-app/cli"
+NPM_API = "@serpens-app/api"
 TEMPLATES = ("vue", "react", "vanilla")
 _DESKTOP_IGNORES = ".venv/\n.serpens/\n.artifacts/\n__pycache__/\n"
 _ENVIRONMENT_HELP = """In `src-serpens/`, run `uv sync` to create the project's virtual environment and lockfile.
@@ -38,7 +41,17 @@ def _copy_template(source, destination: Path) -> None:
         if item.is_dir():
             _copy_template(item, target)
         else:
-            target.write_bytes(item.read_bytes())
+            data = item.read_bytes()
+            if target.suffix in {".html", ".js"}:
+                for token, value in (
+                    ("APP_ORIGIN", DEFAULT_ORIGINS.app),
+                    ("SDK_ORIGIN", DEFAULT_ORIGINS.sdk),
+                    ("ISOLATION_ORIGIN", DEFAULT_ORIGINS.isolation),
+                    ("REQUEST_TIMEOUT_MS", str(RuntimeSettings.request_timeout_ms)),
+                    ("STARTUP_NOTICE_MS", str(RuntimeSettings.startup_notice_ms)),
+                ):
+                    data = data.replace(f"__SERPENS_{token}__".encode(), value.encode())
+            target.write_bytes(data)
 
 
 def _desktop(root, templates, app_id, title, version, wheel):
@@ -46,14 +59,15 @@ def _desktop(root, templates, app_id, title, version, wheel):
     (root / ".gitignore").write_text(_DESKTOP_IGNORES, encoding="utf-8")
     project_name = f"{app_id}-app" if app_id == DISTRIBUTION else app_id
     project = (
-        f'[project]\nname = "{project_name}"\nversion = "0.1.0"\nrequires-python = ">=3.11"\n'
+        f'[project]\nname = "{project_name}"\nversion = "{DEFAULT_APP_VERSION}"\nrequires-python = ">=3.11"\n'
         f'dependencies = ["{DISTRIBUTION}=={version}"]\n'
     )
     if wheel is not None:
         project += f'\n[tool.uv.sources]\n{DISTRIBUTION} = {{ path = {json.dumps(wheel.as_posix())} }}\n'
     (root / "pyproject.toml").write_text(project, encoding="utf-8")
     (root / "serpens.toml").write_text(
-        f'[app]\nid = "{app_id}"\nversion = "0.1.0"\nentry = "app:create_app"\n'
+        f'[app]\nid = "{app_id}"\nversion = "{DEFAULT_APP_VERSION}"\nentry = "app:create_app"\n'
+        f'width = {DEFAULT_WIDTH}\nheight = {DEFAULT_HEIGHT}\n'
         f'title = {json.dumps(title, ensure_ascii=False)}\n'
         'verify = "app:verify_roundtrip"\nwindows = ["main"]\n'
         '\n[app.icon]\nwindows = "icons/serpens.ico"\nlinux = "sdk/serpens.png"\n',
@@ -61,13 +75,14 @@ def _desktop(root, templates, app_id, title, version, wheel):
     )
 
 
-def _frontend(root, templates, template, app_id, cli):
+def _frontend(root, templates, template, app_id, cli, api):
     _copy_template(templates.joinpath(template), root)
     package_path = root / "package.json"
     package = json.loads(package_path.read_text(encoding="utf-8"))
     package["name"] = app_id
     package["scripts"]["serpens"] = "serpens"
     package["devDependencies"][NPM_CLI] = cli
+    package["dependencies"][NPM_API] = api
     package_path.write_text(json.dumps(package, indent=2) + "\n", encoding="utf-8")
     with (root / ".gitignore").open("a", encoding="utf-8") as ignore:
         ignore.write("\n# Desktop build outputs\nsrc-serpens/brownfield/\nsrc-serpens/isolation/\n.artifacts/\n")
@@ -82,17 +97,17 @@ def _frontend(root, templates, template, app_id, cli):
         )
 
 
-def _cli_spec(spec):
+def _npm_spec(spec, name):
     path = Path(spec.removeprefix("file:"))
     if spec.startswith("file:") or path.suffix == ".tgz":
         if not path.is_file():
-            raise ValueError(f"npm CLI archive not found: {path}")
+            raise ValueError(f"{name} archive not found: {path}")
         return "file:" + path.resolve().as_posix()
     return spec
 
 
 def create_project(directory: Path, *, template: str, desktop_only: bool,
-                   framework_wheel: Path | None, npm_cli: str | None) -> Path:
+                   framework_wheel: Path | None, npm_cli: str | None, npm_api: str | None = None) -> Path:
     directory = directory.resolve()
     target = directory / "src-serpens" if desktop_only else directory
     if desktop_only and not directory.is_dir():
@@ -104,7 +119,8 @@ def create_project(directory: Path, *, template: str, desktop_only: bool,
     if wheel is not None and (wheel.suffix != ".whl" or not wheel.is_file()):
         raise ValueError("--framework-wheel must point to a local wheel")
     version = metadata.version(DISTRIBUTION)
-    cli = _cli_spec(npm_cli) if npm_cli is not None else version
+    cli = _npm_spec(npm_cli, NPM_CLI) if npm_cli is not None else version
+    api = _npm_spec(npm_api, NPM_API) if npm_api is not None else version
 
     templates = resources.files("serpens").joinpath("templates")
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -128,7 +144,7 @@ def create_project(directory: Path, *, template: str, desktop_only: bool,
                     encoding="utf-8",
                 )
             else:
-                _frontend(staged, templates, template, app_id, cli)
+                _frontend(staged, templates, template, app_id, cli, api)
         publish_directory(staged, target)
     return target
 
@@ -140,13 +156,14 @@ def main(argv=None):
     parser.add_argument("--desktop-only", action="store_true")
     parser.add_argument("--framework-wheel", type=Path)
     parser.add_argument("--npm-cli")
+    parser.add_argument("--npm-api")
     args = parser.parse_args(argv)
     if args.directory is None and not args.desktop_only:
         parser.error("Provide a directory for the new application")
     try:
         path = create_project(args.directory or Path.cwd(), template=args.template,
                               desktop_only=args.desktop_only, framework_wheel=args.framework_wheel,
-                              npm_cli=args.npm_cli)
+                              npm_cli=args.npm_cli, npm_api=args.npm_api)
     except (OSError, ValueError) as error:
         print(f"Serpens: {error}", file=sys.stderr)
         return 1

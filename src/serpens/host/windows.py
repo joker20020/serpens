@@ -8,12 +8,14 @@ from ctypes import wintypes as w
 import json
 from pathlib import Path
 import secrets
+import shutil
+from tempfile import TemporaryDirectory
 from threading import Event
 import time
 import uuid
 
 from serpens.app import AppHandle, UiQueue, WindowHandle
-from serpens.config import ProjectConfig
+from serpens.config import DEFAULT_STARTUP_TIMEOUT_MS, ProjectConfig
 from serpens.ipc.authority import Authority, Peer
 from serpens.ipc.protocol import Session
 from serpens.runtime import Runtime
@@ -26,10 +28,6 @@ from .win32 import (
 )
 
 
-APP_ORIGIN = "https://app.serpens.invalid"
-APP_URL = APP_ORIGIN + "/index.html"
-FRAME_ORIGIN = "https://isolation.serpens.invalid"
-FRAME_URL = FRAME_ORIGIN + "/index.html"
 ICORE3 = "a0d6df20-3b92-416d-aa0c-437a9c727857"
 ICORE4 = "20d02d59-6df2-42dc-bd06-f98a694b1302"
 IFRAME2 = "7a6a5834-d185-4dbf-b63f-4a9bc43107d4"
@@ -41,8 +39,11 @@ class WindowsApp:
                  *, commands, topics, plugins=None, visible=False, trace_limit=None):
         self.config = ProjectConfig.load(assets, mode=mode)
         self.mode = self.config.mode
+        self.origins = self.config.origins
         self.loader = loader.resolve(strict=True)
         self.assets = self.config.root
+        self.frame_assets = self.config.isolation_dir
+        self._rendered_assets = None
         self.profile = profile.resolve()
         self.commands = dict(commands)
         self.topics = dict(topics)
@@ -52,7 +53,7 @@ class WindowsApp:
             permissions={entry.permission for entry in (*self.commands.values(), *self.topics.values())},
             windows=set(self.config.windows),
         )
-        self.ui = UiQueue()
+        self.ui = UiQueue(self.config.runtime.ui_queue_capacity)
         self.quit_requested = Event()
         self.handle = AppHandle(
             lambda topic, payload: self.ui.submit(lambda: self.emit(topic, payload)),
@@ -71,6 +72,8 @@ class WindowsApp:
         self.runtime = None
 
     def __enter__(self):
+        self.assets = self.config.root
+        self.frame_assets = self.config.isolation_dir
         self._dpi_context = per_monitor_dpi()
         self._dpi_context.__enter__()
         try:
@@ -82,9 +85,15 @@ class WindowsApp:
     def _start(self):
         check(co_initialize(None, 2))  # COINIT_APARTMENTTHREADED
         try:
+            if self.mode == "isolation" and not all(
+                (self.frame_assets / name).is_file() for name in ("index.html", "frame.js")
+            ):
+                raise FileNotFoundError("Isolation assets are missing")
+            if self.config.needs_rendering:
+                self._prepare_virtual_hosts()
             if self.config.windows_icon is not None:
                 self.window_icons = load_window_icons(self.config.windows_icon)
-            self.runtime = Runtime()
+            self.runtime = Runtime(settings=self.config.runtime)
             self.dll = c.WinDLL(str(self.loader))
             create_environment = api(
                 self.dll, "CreateCoreWebView2EnvironmentWithOptions", HRESULT, W, W, P, P
@@ -93,17 +102,49 @@ class WindowsApp:
                 "4e8a3389-c9d8-4bd2-b6b5-124fee6cc14d", (HRESULT, P), self.environment_ready
             ) as completion:
                 check(create_environment(None, str(self.profile), None, completion))
-            self.wait(lambda: self.environment is not None, "WebView2 environment")
+            self.wait(lambda: self.environment is not None, "WebView2 environment",
+                      timeout=self.config.startup_timeout_ms / 1000)
             for label in self.config.windows:
                 self.windows[label] = Window(self, label)
                 self.notify_plugins("window_created", label)
             for window in self.windows.values():
                 window.start()
-            self.wait(lambda: all(window.ready for window in self.windows.values()), "document handshake")
+            self.wait(lambda: all(window.ready for window in self.windows.values()),
+                      "document handshake", timeout=self.config.startup_timeout_ms / 1000)
             return self
         except BaseException as error:
             self._close(type(error))
             raise
+
+    def _prepare_virtual_hosts(self):
+        # WebView2 maps directories directly. Render one private snapshot per app,
+        # shared by its windows, without editing the installed or development files.
+        self._rendered_assets = TemporaryDirectory(prefix="serpens-webview-")
+        target = Path(self._rendered_assets.name)
+
+        def render_file(source, destination):
+            path = Path(source)
+            if path.suffix.lower() in {".html", ".js", ".mjs", ".css"}:
+                Path(destination).write_bytes(self.config.render_asset(path.read_bytes(), self.origins))
+            else:
+                shutil.copyfile(source, destination)
+
+        def check_tree(directory, names):
+            for name in names:
+                path = Path(directory, name)
+                if path.is_symlink() or not path.resolve().is_relative_to(self.config.root):
+                    raise ValueError(f"Invalid WebView asset path: {path}")
+            return ()
+
+        folders = {self.mode: self.assets / self.mode, "sdk": self.assets / "sdk"}
+        if self.mode == "isolation":
+            folders["frame"] = self.frame_assets
+            self.frame_assets = target / "frame"
+        for name, source in folders.items():
+            if not source.resolve().is_relative_to(self.config.root):
+                raise ValueError(f"Invalid WebView asset directory: {source}")
+            shutil.copytree(source, target / name, copy_function=render_file, ignore=check_tree)
+        self.assets = target
 
     def __exit__(self, exc_type, *_):
         try:
@@ -130,8 +171,13 @@ class WindowsApp:
             release(environment)
             co_uninitialize()
             self.callbacks.clear()
-            if self.runtime is not None:
-                self.runtime.close()
+            try:
+                if self.runtime is not None:
+                    self.runtime.close()
+            finally:
+                if self._rendered_assets is not None:
+                    self._rendered_assets.cleanup()
+                    self._rendered_assets = None
         if errors and exc_type is None:
             raise ExceptionGroup("Failed to close WebView2 windows", errors)
 
@@ -156,11 +202,11 @@ class WindowsApp:
         if self.error is None:
             self.error = error
 
-    def wait(self, condition, what, timeout=12.0):
+    def wait(self, condition, what, timeout=DEFAULT_STARTUP_TIMEOUT_MS / 1000):
         deadline = time.monotonic() + timeout if timeout is not None else None
         message = w.MSG()
         while True:
-            for _ in range(64):
+            for _ in range(self.config.runtime.ui_batch_size):
                 if not peek_message(c.byref(message), None, 0, 0, 1):  # PM_REMOVE
                     break
                 translate_message(c.byref(message))
@@ -185,7 +231,7 @@ class WindowsApp:
                 return
             if deadline is not None and time.monotonic() >= deadline:
                 raise TimeoutError(f"Timed out waiting for {what} ({self.mode})")
-            time.sleep(0.005)
+            time.sleep(self.config.runtime.ui_idle_ms / 1000)
 
     def serve(self):
         self.wait(lambda: self.quit_requested.is_set() or not self.windows, "application exit", timeout=None)
@@ -216,6 +262,7 @@ class WindowsApp:
 class Window:
     def __init__(self, app, label):
         self.app = app
+        self.origins = app.origins
         self.label = label
         self.identity = uuid.uuid4().hex
         self.controller = self.view = self.view4 = None
@@ -234,7 +281,7 @@ class Window:
         self.controller_aborted = False
         self.tray = None
         title = app.config.window_title(label)
-        self.hwnd = create_window(title)
+        self.hwnd = create_window(title, app.config.width, app.config.height)
         c.set_last_error(0)
         previous = set_window_data(self.hwnd, GWLP_USERDATA, id(self))
         if previous == 0 and c.get_last_error():
@@ -286,14 +333,11 @@ class Window:
         view3 = query(self.view, ICORE3)
         try:
             root = self.app.assets / self.app.mode
-            self.map_folder(view3, APP_ORIGIN, root)
-            self.map_folder(view3, "https://sdk.serpens.invalid", self.app.assets / "sdk", 1)
+            self.map_folder(view3, self.origins.app, root)
+            self.map_folder(view3, self.origins.sdk, self.app.assets / "sdk", 1)
             if self.app.mode == "isolation":
-                frame_assets = self.app.config.isolation_dir
-                if not all((frame_assets / asset).is_file() for asset in ("index.html", "frame.js")):
-                    raise FileNotFoundError("Isolation assets are missing")
                 # Allow the cross-origin frame navigation and keep CORS reads denied.
-                self.map_folder(view3, FRAME_ORIGIN, frame_assets, 2)
+                self.map_folder(view3, self.origins.isolation, self.app.frame_assets, 2)
         finally:
             release(view3)
         self.listen(self.view, 7, "9adbe429-f36d-432b-9ddc-f8881fbd76e3", self.navigating)
@@ -337,13 +381,13 @@ class Window:
         return WindowHandle(self.label, set_title)
 
     def navigate(self):
-        call(self.view, 5, (W,), APP_URL)
+        call(self.view, 5, (W,), self.origins.app_url)
 
     def install_frame_bootstrap(self):
         # Capture DOM methods before application scripts execute. The later native call
         # can only create the pinned isolation document, once per top-level document.
         script = f"""(() => {{
-            if (window !== window.top || location.href !== {json.dumps(APP_URL)}) return;
+            if (window !== window.top || location.href !== {json.dumps(self.origins.app_url)}) return;
             const expected = {json.dumps(self.bootstrap_token)};
             const create = document.createElement.bind(document);
             const append = Function.prototype.call.bind(Node.prototype.appendChild);
@@ -359,7 +403,7 @@ class Window:
                     set(frame, "name", name);
                     set(frame, "sandbox", "allow-scripts allow-same-origin");
                     set(frame, "hidden", "");
-                    set(frame, "src", {json.dumps(FRAME_URL)});
+                    set(frame, "src", {json.dumps(self.origins.frame_url)});
                     append(getBody(), frame);
                     return true;
                 }},
@@ -387,7 +431,7 @@ class Window:
         self.events.append((interface, slot + 1, token))
 
     def navigating(self, _, args):
-        if string(args, 3) != APP_URL or not self.app.notify_plugins("on_navigation", self.label, APP_URL):
+        if string(args, 3) != self.origins.app_url or not self.app.notify_plugins("on_navigation", self.label, self.origins.app_url):
             call(args, 8, (w.BOOL,), True)
             return
         self.revoke_session()
@@ -402,7 +446,7 @@ class Window:
         # The document can run the bridge while subresources still hold the load event.
         if self.session is not None or output(args, 3, c.c_uint64) != self.navigation:
             return
-        if string(self.view, 4) != APP_URL:
+        if string(self.view, 4) != self.origins.app_url:
             return
         self.session = Session(
             self.app.mode, self.identity, Peer(self.label, "windows", "app"),
@@ -441,7 +485,7 @@ class Window:
             raise
 
     def frame_navigating(self, frame, args):
-        exact_source = string(args, 3) == FRAME_URL
+        exact_source = string(args, 3) == self.origins.frame_url
         if self.session:
             self.session.record("native", "isolation_navigation" if exact_source else "other_frame_navigation")
         if (
@@ -466,7 +510,7 @@ class Window:
         arguments = json.dumps([key, session_id, channel.window])
         self.execute(
             f"""(() => {{
-                if (location.href !== {json.dumps(FRAME_URL)}) return "unexpected_document";
+                if (location.href !== {json.dumps(self.origins.frame_url)}) return "unexpected_document";
                 if (typeof window.initializeIsolation !== "function") return "policy_unavailable";
                 window.initializeIsolation(...{arguments});
                 return "policy_started";
@@ -506,7 +550,7 @@ class Window:
         call(args, 7, (c.c_int,), 2)  # COREWEBVIEW2_PERMISSION_STATE_DENY
 
     def receive(self, _, args):
-        if self.session is None or string(args, 3) != APP_URL:
+        if self.session is None or string(args, 3) != self.origins.app_url:
             return
         was_ready = self.session.ready
         response = self.session.receive(string(args, 4))

@@ -1,6 +1,6 @@
 {
   "name": "@serpens-app/cli",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Build and run Serpens desktop projects from npm",
   "type": "module",
   "bin": {

@@ -1,0 +1,68 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import * as api from "@serpens-app/api";
+import { invoke, isSerpens } from "@serpens-app/api/core";
+import { listen } from "@serpens-app/api/event";
+import * as path from "@serpens-app/api/path";
+
+test("imports outside the WebView and looks up the bridge at call time", async (t) => {
+  assert.equal(isSerpens(), false);
+  await assert.rejects(invoke("test"), /SERPENS_UNAVAILABLE/);
+  await assert.rejects(listen("test", {}, () => {}), /SERPENS_UNAVAILABLE/);
+  await assert.rejects(path.appDataDir(), /SERPENS_UNAVAILABLE/);
+  globalThis.window = {};
+  t.after(() => { delete globalThis.window; });
+  const options = { signal: new AbortController().signal, timeoutMs: 1234 };
+  const args = { scope: "desktop" };
+  window.serpens = {
+    invoke(command, params, request) {
+      assert.equal(command, "app.ping");
+      assert.equal(params, args);
+      assert.equal(request, options);
+      return Promise.resolve(42);
+    },
+    listen() {},
+  };
+  assert.equal(api.isSerpens(), true);
+  assert.equal(await api.invoke("app.ping", args, options), 42);
+});
+
+test("passes the filter and handler to the same bridge and unsubscribes", async (t) => {
+  let closed = false;
+  const filter = { collection: "work" };
+  const handler = () => {};
+  globalThis.window = { serpens: {
+    invoke() {},
+    async listen(topic, params, callback) {
+      assert.equal(topic, "notes.changed");
+      assert.equal(params, filter);
+      assert.equal(callback, handler);
+      return async () => { closed = true; };
+    },
+  } };
+  t.after(() => { delete globalThis.window; });
+  const stop = await listen("notes.changed", filter, handler);
+  await stop();
+  assert.equal(closed, true);
+});
+
+test("all directory queries use the scoped path command and preserve errors and null", async (t) => {
+  const seen = [];
+  globalThis.window = { serpens: {
+    listen() {},
+    async invoke(command, { directory }) {
+      assert.equal(command, "serpens.path.resolve");
+      seen.push(directory);
+      if (directory === "music") throw new Error("PERMISSION_DENIED");
+      return null;
+    },
+  } };
+  t.after(() => { delete globalThis.window; });
+  for (const [name, resolve] of Object.entries(path)) {
+    assert.equal(api.path[name], resolve);
+    if (name === "audioDir") await assert.rejects(resolve(), /PERMISSION_DENIED/);
+    else assert.equal(await resolve(), null);
+  }
+  assert.deepEqual(seen.sort(), ["app-cache", "app-config", "app-data", "desktop", "documents",
+    "downloads", "music", "videos"]);
+});

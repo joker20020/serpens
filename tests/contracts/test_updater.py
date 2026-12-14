@@ -176,12 +176,12 @@ def test_linux_handoff_verifies_staging_before_elevation(updater_modules, monkey
             assert fd == parent
 
         def poll(self, timeout):
-            assert timeout == 60000
+            assert timeout == 43000
             return [(parent, linux_install.select.POLLIN)]
 
     monkeypatch.setattr(linux_install.select, "poll", Done, raising=False)
     monkeypatch.setattr(linux_install.select, "POLLIN", 1, raising=False)
-    monkeypatch.setattr(sys, "argv", ["helper", str(parent), "my-notes", "1.0.0", str(archive), digest])
+    monkeypatch.setattr(sys, "argv", ["helper", str(parent), "my-notes", "1.0.0", str(archive), digest, "43000"])
     calls = []
 
     def run(args, **kwargs):
@@ -198,3 +198,24 @@ def test_linux_handoff_verifies_staging_before_elevation(updater_modules, monkey
         if archive_matches else []
     )
     assert not archive.exists()
+
+
+def test_updater_timeouts_are_configurable_and_validated(updater_modules, release, tmp_path):
+    _, updater = updater_modules
+    key, _, _ = release
+    path = tmp_path / "updater.toml"
+    settings = f"""
+endpoints = ["https://updates.example/app.json"]
+public_key = "{b64encode(key.public_key().public_bytes_raw()).decode()}"
+request_timeout_seconds = 7
+manifest_timeout_seconds = 15
+download_timeout_seconds = 300
+"""
+    path.write_text(settings, encoding="utf-8")
+    loaded = updater.Settings.load(path)
+    assert loaded.request_timeout_seconds == 7
+    assert loaded.manifest_timeout_seconds == 15
+    assert loaded.download_timeout_seconds == 300
+    path.write_text(settings.replace("= 300", "= false"), encoding="utf-8")
+    with pytest.raises(ValueError, match="download_timeout_seconds"):
+        updater.Settings.load(path)

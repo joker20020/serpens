@@ -2,9 +2,9 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src https://sdk.serpens.invalid; style-src https://sdk.serpens.invalid; img-src https://sdk.serpens.invalid; frame-src https://isolation.serpens.invalid; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src __SERPENS_SDK_ORIGIN__; style-src __SERPENS_SDK_ORIGIN__; img-src __SERPENS_SDK_ORIGIN__; frame-src __SERPENS_ISOLATION_ORIGIN__; base-uri 'none'; form-action 'none'">
 <title>Serpens</title>
-<link rel="stylesheet" href="https://sdk.serpens.invalid/startup.css">
+<link rel="stylesheet" href="__SERPENS_SDK_ORIGIN__/startup.css">
 </head>
 <body>
 <!-- serpens-startup -->
@@ -12,6 +12,6 @@
   <h1>Serpens</h1>
   <output id="serpens-status" aria-live="polite">Connecting to Python…</output>
 </main>
-<script type="module" src="https://sdk.serpens.invalid/desktop.js"></script>
+<script type="module" src="__SERPENS_SDK_ORIGIN__/desktop.js"></script>
 </body>
 </html>

@@ -6,6 +6,8 @@ import logging
 import secrets
 from threading import Lock
 
+from serpens.config import RuntimeSettings
+
 
 _log = logging.getLogger(__name__)
 
@@ -17,7 +19,8 @@ class _Resource:
 
 
 class Resources:
-    def __init__(self):
+    def __init__(self, settings: RuntimeSettings = RuntimeSettings()):
+        self.settings = settings
         self._entries: dict[str, _Resource] = {}
         self._lock = Lock()
         self._closed = False
@@ -27,14 +30,14 @@ class Resources:
         with self._lock:
             if self._closed:
                 raise RuntimeError("Document resources are closed")
-            if len(self._entries) >= 64:
+            if len(self._entries) >= self.settings.max_resources:
                 raise RuntimeError("Document resource limit reached")
             handle = secrets.token_hex(24)
             self._entries[handle] = resource
             return handle
 
     def page(self, handle: str, offset: int, size: int) -> dict:
-        if type(offset) is not int or offset < 0 or type(size) is not int or not 1 <= size <= 256:
+        if type(offset) is not int or offset < 0 or type(size) is not int or not 1 <= size <= self.settings.max_page_size:
             raise ValueError("Invalid resource page")
         with self._lock:
             rows = self._entries[handle].rows

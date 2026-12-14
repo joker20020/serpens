@@ -6,6 +6,8 @@ from ctypes import wintypes as w
 from functools import cache
 import uuid
 
+from serpens.config import DEFAULT_HEIGHT, DEFAULT_WIDTH
+
 
 P = c.c_void_p
 HRESULT = c.c_long
@@ -66,6 +68,7 @@ free = api(ole, "CoTaskMemFree", None, P)
 
 
 HOST_WINDOW_CLASS = "Serpens.WebView2.HostWindow"
+CW_USEDEFAULT = -2147483648
 WS_OVERLAPPEDWINDOW = 0x00CF0000
 WM_DPICHANGED = 0x02E0
 SWP_NOZORDER = 0x0004
@@ -118,16 +121,17 @@ def _register_host_window():
     return instance
 
 
-def create_window(title):
+def create_window(title, width=DEFAULT_WIDTH, height=DEFAULT_HEIGHT):
     instance = _register_host_window()
     with per_monitor_dpi():
-        hwnd = _create_window(0, HOST_WINDOW_CLASS, title, WS_OVERLAPPEDWINDOW, 100, 100, 640, 480,
+        hwnd = _create_window(0, HOST_WINDOW_CLASS, title, WS_OVERLAPPEDWINDOW,
+                              CW_USEDEFAULT, CW_USEDEFAULT, width, height,
                               None, None, instance, None)
         if not hwnd:
             raise c.WinError(c.get_last_error())
         dpi = window_dpi(hwnd)
         if dpi and dpi != BASE_DPI and not set_window_pos(
-            hwnd, None, 0, 0, round(640 * dpi / BASE_DPI), round(480 * dpi / BASE_DPI),
+            hwnd, None, 0, 0, round(width * dpi / BASE_DPI), round(height * dpi / BASE_DPI),
             SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
         ):
             error = c.WinError(c.get_last_error())

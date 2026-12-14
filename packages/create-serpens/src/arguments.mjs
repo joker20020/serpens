@@ -7,10 +7,11 @@ export function generatorArguments(input, env = process.env) {
   const forwarded = [];
   let wheel = env.SERPENS_FRAMEWORK_WHEEL;
   let cli = env.SERPENS_NPM_CLI;
+  let api = env.SERPENS_NPM_API;
   for (let index = 0; index < input.length; index += 1) {
     const argument = input[index];
     const [name] = argument.split("=", 1);
-    if (name !== "--framework-wheel" && name !== "--npm-cli") {
+    if (name !== "--framework-wheel" && name !== "--npm-cli" && name !== "--npm-api") {
       forwarded.push(argument);
       continue;
     }
@@ -20,6 +21,8 @@ export function generatorArguments(input, env = process.env) {
     }
     if (name === "--framework-wheel") {
       wheel = value;
+    } else if (name === "--npm-api") {
+      api = value;
     } else {
       cli = value;
     }
@@ -27,5 +30,6 @@ export function generatorArguments(input, env = process.env) {
   const source = wheel ? resolve(wheel) : `serpens-desktop==${version}`;
   if (wheel) forwarded.push("--framework-wheel", source);
   if (cli) forwarded.push("--npm-cli", cli);
+  if (api) forwarded.push("--npm-api", api);
   return ["tool", "run", "--from", source, "serpens", "init", ...forwarded];
 }

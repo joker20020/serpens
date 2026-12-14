@@ -6,16 +6,16 @@ import { join } from "node:path";
 
 const marker = ".serpens-generated";
 
-function withBridge(html, mode, startup) {
+function withBridge(html, { mode, sdkOrigin, isolationOrigin }, startup) {
   const head = /<head(?:\s[^>]*)?>/i;
   if (!head.test(html)) {
     throw new Error("The built index.html needs a <head> element.");
   }
-  const frames = mode === "isolation" ? "https://isolation.serpens.invalid" : "'none'";
-  const startupOrigin = startup ? " https://sdk.serpens.invalid" : "";
+  const frames = mode === "isolation" ? isolationOrigin : "'none'";
+  const startupOrigin = startup ? ` ${sdkOrigin}` : "";
   const policy = [
     "default-src 'none'",
-    "script-src 'self' https://sdk.serpens.invalid",
+    `script-src 'self' ${sdkOrigin}`,
     `style-src 'self' 'unsafe-inline'${startupOrigin}`,
     `img-src 'self' data:${startupOrigin}`,
     "font-src 'self' data:",
@@ -25,7 +25,7 @@ function withBridge(html, mode, startup) {
   ].join("; ");
   const additions = [
     `<meta http-equiv="Content-Security-Policy" content="${policy}">`,
-    '<script type="module" src="https://sdk.serpens.invalid/desktop.js"></script>',
+    `<script type="module" src="${sdkOrigin}/desktop.js"></script>`,
   ];
   if (startup) {
     const body = /<body(?:\s[^>]*)?>/i;
@@ -33,12 +33,13 @@ function withBridge(html, mode, startup) {
     html = body.test(html)
       ? html.replace(body, (tag) => tag + markup)
       : html.replace(/\s*(?:<\/html\s*>)?$/i, (end) => markup + end);
-    additions.splice(1, 0, '<link rel="stylesheet" href="https://sdk.serpens.invalid/startup.css">');
+    additions.splice(1, 0, `<link rel="stylesheet" href="${sdkOrigin}/startup.css">`);
   }
   return html.replace(head, (tag) => `${tag}\n    ${additions.join("\n    ")}`);
 }
 
-export function stageAssets(dist, desktop, mode) {
+export function stageAssets(dist, desktop, settings) {
+  const { mode } = settings;
   if (mode !== "brownfield" && mode !== "isolation") {
     throw new Error(`Unsupported IPC mode ${mode}.`);
   }
@@ -53,10 +54,10 @@ export function stageAssets(dist, desktop, mode) {
   }
   const index = join(dist, "index.html");
   if (!existsSync(index)) {
-    throw new Error(`Missing ${index}. Configure the frontend build to write dist/index.html.`);
+    throw new Error(`Missing ${index}. Check build.frontend_dist in serpens.toml.`);
   }
   const startup = join(root, "sdk", "startup.html");
-  const html = withBridge(readFileSync(index, "utf8"), mode, existsSync(startup) ? readFileSync(startup, "utf8") : "");
+  const html = withBridge(readFileSync(index, "utf8"), settings, existsSync(startup) ? readFileSync(startup, "utf8") : "");
   const temporary = mkdtempSync(join(root, ".serpens-assets-"));
   const next = join(temporary, "next");
   const backup = join(temporary, "previous");

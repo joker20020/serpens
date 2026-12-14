@@ -11,6 +11,8 @@ from serpens.resources import Resources
 from serpens.runtime import CommandContext, Completion, Runtime
 from serpens.worker import WorkerEntry
 
+MAX_MESSAGE_BYTES = 64 * 1024
+
 if TYPE_CHECKING:
     from serpens.app import AppHandle, WindowHandle
 
@@ -24,6 +26,7 @@ class Command:
     with_context: bool = False
     result_fields: Mapping[str, type] | None = None
     worker: WorkerEntry | None = None
+    nullable: bool = False
 
     def __post_init__(self):
         if self.worker is not None and (self.with_context or self.handler is not None):
@@ -76,7 +79,7 @@ class Session:
         self.commands = commands
         self.topics = topics
         self.runtime = runtime
-        self.resources = Resources()
+        self.resources = Resources(runtime.settings)
         self.window_handle = window_handle(self.id) if window_handle is not None else None
         self.app_handle = app_handle
         self.ready = False
@@ -90,7 +93,7 @@ class Session:
                            "session": self.id, "id": request, **details})
 
     def receive(self, raw: str) -> dict | None:
-        if self.closed or len(raw.encode()) > 65536:
+        if self.closed or len(raw.encode()) > MAX_MESSAGE_BYTES:
             return None
         try:
             message = json.loads(raw)
@@ -135,7 +138,7 @@ class Session:
                     args[field] = float(args[field])
             if command.with_context:
                 args["context"] = context
-            if len(self.pending) >= 8 or not self.runtime.submit(
+            if len(self.pending) >= self.runtime.settings.max_pending_commands or not self.runtime.submit(
                 (self.id, request), command.handler, args, context,
                 on_start=lambda: self.record("handler", command_name, request),
                 worker=command.worker, scope=(command.scope_argument, args[command.scope_argument]),
@@ -155,7 +158,7 @@ class Session:
                 return self.error(request, "INVALID_ARGUMENT")
             if not self.authorize(request, topic.permission, scope):
                 return self.error(request, "PERMISSION_DENIED")
-            if len(self.subscriptions) >= 32:
+            if len(self.subscriptions) >= self.runtime.settings.max_subscriptions:
                 return self.error(request, "BUSY")
             subscription = secrets.token_hex(16)
             self.subscriptions[subscription] = topic_name, scope
@@ -188,7 +191,7 @@ class Session:
             return None
         if result.error:
             return self.error(request, result.error)
-        if result.value is None:
+        if result.value is None and not self.commands[command].nullable:
             return self.error(request, "NOT_FOUND")
         fields = self.commands[command].result_fields
         if fields is not None and (
@@ -201,7 +204,7 @@ class Session:
             size = len(json.dumps(response, allow_nan=False))
         except (TypeError, ValueError, RecursionError):
             return self.error(request, "INTERNAL")
-        if size > 65536:
+        if size > MAX_MESSAGE_BYTES:
             return self.error(request, "RESPONSE_TOO_LARGE")
         return response
 
@@ -231,7 +234,7 @@ class Session:
         scope = payload.get(topic.scope_field)
         if not self.ready or not isinstance(scope, str) or not self.authority.allows(self.peer, topic.permission, scope):
             return []
-        available = 16 - len(self.unacknowledged_events)
+        available = self.runtime.settings.max_pending_events - len(self.unacknowledged_events)
         messages = []
         for subscription, entry in self.subscriptions.items():
             if len(messages) >= available:
@@ -240,7 +243,7 @@ class Session:
                 event_id = secrets.token_hex(16)
                 event = self.message("event", subscription=subscription, topic=topic_name,
                                      event_id=event_id, payload=payload)
-                if len(json.dumps(event, allow_nan=False)) > 65536:
+                if len(json.dumps(event, allow_nan=False)) > MAX_MESSAGE_BYTES:
                     break
                 self.unacknowledged_events[event_id] = subscription
                 messages.append(event)

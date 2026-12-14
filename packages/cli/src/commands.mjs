@@ -51,7 +51,7 @@ function findProject(explicit, cwd) {
 function buildFrontend(root) {
   const metadata = JSON.parse(readFileSync(join(root, "package.json"), "utf8").replace(/^\uFEFF/, ""));
   if (!metadata.scripts?.build) {
-    throw new Error("package.json needs a build script that generates dist/index.html.");
+    throw new Error("package.json needs a build script that generates the frontend index.html.");
   }
   if (process.env.npm_execpath?.endsWith("npm-cli.js")) {
     execute(process.execPath, [process.env.npm_execpath, "run", "build"], { cwd: root });
@@ -116,17 +116,20 @@ export function runDesktop(action, args, cwd = process.cwd()) {
       { cwd: desktop });
     return;
   }
-  if (action !== "doctor" && existsSync(join(root, "package.json"))) {
-    const effectiveMode = mode ?? execute(interpreter, [
-      "-I",
-      "-c",
-      "from pathlib import Path; from serpens.config import ProjectConfig; print(ProjectConfig.load(Path.cwd()).mode)",
-    ], { cwd: desktop, capture: true }).trim();
-    buildFrontend(root);
-    stageAssets(join(root, "dist"), desktop, effectiveMode);
-  }
-  if (action === "build" || output) {
-    forwarded.push("--output", output ?? join(root, ".artifacts", "dist"));
+  if (action !== "doctor") {
+    const settings = JSON.parse(execute(interpreter, [
+      "-I", "-c",
+      "import json, sys; from pathlib import Path; from serpens.config import ProjectConfig; " +
+        "print(json.dumps(ProjectConfig.load(Path.cwd(), mode=sys.argv[1] or None).frontend_settings()))",
+      mode ?? "",
+    ], { cwd: desktop, capture: true }));
+    if (existsSync(join(root, "package.json"))) {
+      buildFrontend(root);
+      stageAssets(join(root, settings.frontendDist), desktop, settings);
+    }
+    if (action === "build" || output) {
+      forwarded.push("--output", output ?? join(root, settings.outputDir));
+    }
   }
   execute(interpreter, ["-I", "-m", "serpens", action, ...forwarded], { cwd: desktop });
 }

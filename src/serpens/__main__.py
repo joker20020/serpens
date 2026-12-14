@@ -1,4 +1,5 @@
 from argparse import ArgumentParser
+from dataclasses import asdict
 import hashlib
 import importlib
 import json
@@ -56,6 +57,9 @@ def _diagnose(config, plan, loader):
     return {
         "python": sys.executable, "prefix": sys.prefix, "ipc_version": 1,
         "mode": config.mode, "host": target, "desktop": display, "engine": version,
+        "origins": dict(zip(("app", "sdk", "isolation"), config.origins.hosts)),
+        "runtime": asdict(config.runtime), "build": asdict(config.build), "webview2": asdict(config.webview2),
+        "window_size": [config.width, config.height], "startup_timeout_ms": config.startup_timeout_ms,
         "plugins": [
             {"id": plugin.id, "distribution": plugin.distribution, "version": plugin.version,
              "requires": plugin.requires,
@@ -68,7 +72,7 @@ def _diagnose(config, plan, loader):
 
 def _host(config, app, profile, loader, plugins, *, visible=False):
     options = dict(commands=app.commands, topics=app.topics, plugins=plugins,
-                   visible=visible, trace_limit=1024)
+                   visible=visible, trace_limit=config.runtime.trace_limit)
     if _target() == "windows":
         from serpens.host.windows import WindowsApp
         return WindowsApp(loader, config.root, profile, config.mode, **options)
@@ -120,7 +124,11 @@ def installed_main(bundle):
                 raise ValueError("The WebView2 Runtime commands require Windows")
             from serpens.host.webview2_runtime import ensure_runtime, probe_runtime
 
-            (ensure_runtime if args.ensure_runtime else probe_runtime)(bundle / "tools" / "WebView2Loader.dll")
+            loader = bundle / "tools" / "WebView2Loader.dll"
+            if args.ensure_runtime:
+                ensure_runtime(loader, ProjectConfig.load(bundle / "app").webview2)
+            else:
+                probe_runtime(loader)
             return 0
         manifest = json.loads((bundle / "manifest.json").read_text(encoding="utf-8"))
         config = ProjectConfig.load(bundle / "app", mode=manifest["mode"])
@@ -163,7 +171,7 @@ def main() -> int:
     parser.add_argument("--project", type=Path, default=Path.cwd())
     parser.add_argument("--mode", choices=("brownfield", "isolation"))
     parser.add_argument("--format", choices=("bundle", "installer", "deb"))
-    parser.add_argument("--output", type=Path, default=Path(".artifacts/dist"))
+    parser.add_argument("--output", type=Path)
     parser.add_argument("--verify", action="store_true", help="Run the app's native smoke check with dev")
     args = parser.parse_args()
     if args.verify and args.action != "dev":
@@ -196,12 +204,12 @@ def main() -> int:
             from serpens.bundle import build
 
             format = args.format or ("installer" if target == "windows" else "deb")
-            print(build(config, plan, args.output, format, loader))
+            print(build(config, plan, args.output or Path(config.build.output_dir), format, loader))
         else:
             if target == "windows":
                 from serpens.host.webview2_runtime import ensure_runtime
 
-                ensure_runtime(loader)
+                ensure_runtime(loader, config.webview2)
             report = _launch(config, plan, app, config.root / ".serpens" / "desktop", loader, verify=args.verify)
             if args.verify:
                 print(json.dumps(report, ensure_ascii=True))

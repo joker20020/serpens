@@ -2,6 +2,7 @@
 
 import base64
 from collections import deque
+from dataclasses import replace
 import json
 import mimetypes
 from pathlib import Path
@@ -11,24 +12,16 @@ import time
 from urllib.parse import unquote, urlsplit
 
 from serpens.app import AppHandle, UiQueue, WindowHandle
-from serpens.config import ProjectConfig
+from serpens.config import DEFAULT_STARTUP_TIMEOUT_MS, ProjectConfig
 from serpens.ipc.authority import Authority, Peer
-from serpens.ipc.protocol import Session
+from serpens.ipc.protocol import MAX_MESSAGE_BYTES, Session
 from serpens.runtime import Runtime
 
 from .linux_tray import StatusNotifierItem
 
 
 SCHEME = "serpens"
-APP_HOST = "app.serpens.invalid"
-SDK_HOST = "sdk.serpens.invalid"
-FRAME_HOST = "isolation.serpens.invalid"
-APP_ORIGIN = f"{SCHEME}://{APP_HOST}"
-FRAME_ORIGIN = f"{SCHEME}://{FRAME_HOST}"
-APP_URL = f"{APP_ORIGIN}/index.html"
-FRAME_URL = f"{FRAME_ORIGIN}/index.html"
 HOST_WORLD = "serpens-host"
-MAX_OUTBOX = 64
 
 
 def _load_gtk():
@@ -63,6 +56,7 @@ class LinuxApp:
                  *, commands, topics, plugins=None, visible=False, trace_limit=None):
         self.config = ProjectConfig.load(assets, mode=mode)
         self.mode = self.config.mode
+        self.origins = replace(self.config.origins, scheme=SCHEME)
         self.assets = self.config.root
         self.profile = profile.resolve()
         self.commands = dict(commands)
@@ -73,7 +67,7 @@ class LinuxApp:
             permissions={entry.permission for entry in (*self.commands.values(), *self.topics.values())},
             windows=set(self.config.windows),
         )
-        self.ui = UiQueue()
+        self.ui = UiQueue(self.config.runtime.ui_queue_capacity)
         self.quit_requested = Event()
         self.handle = AppHandle(
             lambda topic, payload: self.ui.submit(lambda: self.emit(topic, payload)),
@@ -106,7 +100,7 @@ class LinuxApp:
                     self.window_icon = Gdk.Texture.new_from_filename(str(self.config.linux_icon))
                 except self.GLib.Error as error:
                     raise ValueError(f"Could not load app.icon.linux: {error.message}") from error
-            self.runtime = Runtime()
+            self.runtime = Runtime(settings=self.config.runtime)
             self.context = self.WebKit.WebContext.new()
             self.context.register_uri_scheme(SCHEME, self.serve_resource)
             security = self.context.get_security_manager()
@@ -121,7 +115,8 @@ class LinuxApp:
                 self.notify_plugins("window_created", label)
             for window in self.windows.values():
                 window.start()
-            self.wait(lambda: all(window.ready for window in self.windows.values()), "document handshake")
+            self.wait(lambda: all(window.ready for window in self.windows.values()),
+                      "document handshake", timeout=self.config.startup_timeout_ms / 1000)
             return self
         except BaseException:
             self.__exit__()
@@ -141,11 +136,11 @@ class LinuxApp:
     def notify_plugins(self, hook, *args):
         return self.plugins is None or self.plugins.notify(hook, *args)
 
-    def wait(self, condition, what, timeout=12.0):
+    def wait(self, condition, what, timeout=DEFAULT_STARTUP_TIMEOUT_MS / 1000):
         deadline = time.monotonic() + timeout if timeout is not None else None
         context = self.GLib.MainContext.default()
         while True:
-            for _ in range(64):
+            for _ in range(self.config.runtime.ui_batch_size):
                 if not context.pending():
                     break
                 context.iteration(False)
@@ -163,7 +158,7 @@ class LinuxApp:
                 return
             if deadline is not None and time.monotonic() >= deadline:
                 raise TimeoutError(f"Timed out waiting for {what} ({self.mode})")
-            time.sleep(0.005)
+            time.sleep(self.config.runtime.ui_idle_ms / 1000)
 
     def serve(self):
         self.wait(lambda: self.quit_requested.is_set() or not self.windows, "application exit", timeout=None)
@@ -183,9 +178,9 @@ class LinuxApp:
         uri = request.get_uri()
         source = urlsplit(uri)
         path = unquote(source.path).removeprefix("/")
-        root = {APP_HOST: self.assets / self.mode, SDK_HOST: self.assets / "sdk"}.get(source.netloc)
+        root = {self.origins.app_host: self.assets / self.mode, self.origins.sdk_host: self.assets / "sdk"}.get(source.netloc)
         headers = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
-        if source.netloc == FRAME_HOST and self.mode == "isolation":
+        if source.netloc == self.origins.isolation_host and self.mode == "isolation":
             window = next((item for item in self.windows.values() if item.view == request.get_web_view()), None)
             if window is not None and window.frame_uri is not None:
                 if uri == window.frame_uri and not window.frame_served:
@@ -194,14 +189,14 @@ class LinuxApp:
                 elif path != "index.html":
                     root = self.config.isolation_dir
             headers["Content-Security-Policy"] = (
-                f"frame-ancestors {APP_ORIGIN}; default-src 'none'; script-src 'self'; "
+                f"frame-ancestors {self.origins.app}; default-src 'none'; script-src 'self'; "
                 "base-uri 'none'; form-action 'none'"
             )
-        if source.netloc == APP_HOST:
-            frames = FRAME_ORIGIN if self.mode == "isolation" else "'none'"
+        if source.netloc == self.origins.app_host:
+            frames = self.origins.isolation if self.mode == "isolation" else "'none'"
             headers["Content-Security-Policy"] = f"frame-ancestors 'none'; frame-src {frames}; base-uri 'none'"
-        if source.netloc == SDK_HOST:
-            headers["Access-Control-Allow-Origin"] = APP_ORIGIN
+        if source.netloc == self.origins.sdk_host:
+            headers["Access-Control-Allow-Origin"] = self.origins.app
         try:
             if root is None or not path or "\\" in path or "\x00" in path:
                 raise FileNotFoundError
@@ -215,9 +210,7 @@ class LinuxApp:
                 ".js": "text/javascript", ".mjs": "text/javascript",
             }.get(asset.suffix.lower()) or mimetypes.guess_type(asset.name)[0] or "application/octet-stream"
             if mime.startswith("text/"):
-                # The same frontend distribution uses virtual HTTPS hosts under WebView2.
-                for host in (APP_HOST, SDK_HOST, FRAME_HOST):
-                    data = data.replace(f"https://{host}".encode(), f"{SCHEME}://{host}".encode())
+                data = self.config.render_asset(data, self.origins)
             status = 200
         except (OSError, ValueError):
             data, mime, status = b"Resource unavailable", "text/plain", 404
@@ -236,6 +229,7 @@ class LinuxApp:
 class Window:
     def __init__(self, app, label):
         self.app = app
+        self.origins = app.origins
         self.label = label
         self.identity = secrets.token_hex(16)
         self.session = None
@@ -258,8 +252,8 @@ class Window:
             raise RuntimeError("Failed to register the WebKitGTK message handler")
         for world in (None, HOST_WORLD):
             arguments = json.dumps({
-                "appUrl": APP_URL, "appOrigin": APP_ORIGIN, "frameUrl": FRAME_URL,
-                "frameOrigin": FRAME_ORIGIN, "hostWorld": world is not None,
+                "appUrl": self.origins.app_url, "appOrigin": self.origins.app, "frameUrl": self.origins.frame_url,
+                "frameOrigin": self.origins.isolation, "hostWorld": world is not None,
             })
             source = f"{app.bridge}({arguments});"
             parameters = (
@@ -277,7 +271,8 @@ class Window:
         self.listen(self.view, "web-process-terminated", self.renderer_failed)
         self.listen(self.view, "permission-request", self.deny_permission, True)
         self.listen(self.view, "context-menu", lambda *_: True, True)
-        self.widget = app.Gtk.Window(title=app.config.window_title(label), default_width=640, default_height=480)
+        self.widget = app.Gtk.Window(title=app.config.window_title(label), default_width=app.config.width,
+                                     default_height=app.config.height)
         self.widget.set_child(self.view)
         if app.config.minimize_to_tray and label == app.config.windows[0]:
             self.add_tray_minimize_button()
@@ -304,7 +299,7 @@ class Window:
     def start(self):
         if self.app.visible:
             self.widget.present()
-        self.view.load_uri(APP_URL)
+        self.view.load_uri(self.origins.app_url)
 
     def add_tray_minimize_button(self):
         header = self.app.Gtk.HeaderBar.new()
@@ -328,7 +323,7 @@ class Window:
         self.tray = StatusNotifierItem(
             self.app.Gio, self.app.GLib, config.package_id, self.widget.get_title(), config.linux_icon,
             hide=self.widget.hide, unavailable=self.tray_unavailable, restore=self.restore_from_tray,
-            quit=self.app.handle.quit,
+            quit=self.app.handle.quit, timeout_ms=config.runtime.tray_registration_timeout_ms,
         )
         self.tray.start()
 
@@ -364,14 +359,14 @@ class Window:
         policy = self.app.WebKit.PolicyDecisionType
         if kind == policy.RESPONSE:
             uri = decision.get_request().get_uri()
-            if decision.is_main_frame_main_resource() != (uri == APP_URL):
+            if decision.is_main_frame_main_resource() != (uri == self.origins.app_url):
                 decision.ignore()
                 return True
             return False
         action = decision.get_navigation_action()
         uri = action.get_request().get_uri()
         if kind == policy.NAVIGATION_ACTION:
-            if uri == APP_URL and self.app.notify_plugins("on_navigation", self.label, uri):
+            if uri == self.origins.app_url and self.app.notify_plugins("on_navigation", self.label, uri):
                 decision.use()
                 return True
             if self.frame_uri is not None and uri == self.frame_uri and not self.frame_served:
@@ -380,7 +375,7 @@ class Window:
         decision.ignore()
         if (action.is_user_gesture() and action.get_navigation_type() == self.app.WebKit.NavigationType.LINK_CLICKED
                 and urlsplit(uri).scheme in ("http", "https") and urlsplit(uri).hostname
-                not in (APP_HOST, SDK_HOST, FRAME_HOST)):
+                not in self.origins.hosts):
             self.app.Gio.AppInfo.launch_default_for_uri_async(uri, None, None, None)
         return True
 
@@ -390,8 +385,8 @@ class Window:
             self.committed = False
             self.revoke_session()
         elif event == events.COMMITTED:
-            self.committed = view.get_uri() == APP_URL
-        elif event == events.FINISHED and self.committed and view.get_uri() == APP_URL:
+            self.committed = view.get_uri() == self.origins.app_url
+        elif event == events.FINISHED and self.committed and view.get_uri() == self.origins.app_url:
             self.committed = False
             self.session = Session(
                 self.app.mode, self.identity, Peer(self.label, "linux", "app"),
@@ -400,7 +395,7 @@ class Window:
             )
             self.token = secrets.token_hex(32)
             if self.session.channel:
-                self.frame_uri = f"{FRAME_URL}?document={secrets.token_hex(32)}"
+                self.frame_uri = f"{self.origins.frame_url}?document={secrets.token_hex(32)}"
             else:
                 self.send(self.session.message("bootstrap"))
             args = json.dumps([self.session.id, self.token, self.frame_uri])
@@ -432,10 +427,10 @@ class Window:
         return WindowHandle(self.label, set_title)
 
     def receive(self, _, value, reply):
-        if self.session is None or self.view.get_uri() != APP_URL or not value.is_string():
+        if self.session is None or self.view.get_uri() != self.origins.app_url or not value.is_string():
             return False
         raw = value.to_string()
-        if len(raw.encode()) > 2 * 65536:
+        if len(raw.encode()) > 2 * MAX_MESSAGE_BYTES:
             return False
         try:
             packet = json.loads(raw)
@@ -488,7 +483,7 @@ class Window:
     def hold_receive(self, raw, context, reply):
         session = self.session
         try:
-            if len(raw.encode()) > 65536:
+            if len(raw.encode()) > MAX_MESSAGE_BYTES:
                 raise ValueError
             request = json.loads(raw)
             if not isinstance(request, dict):
@@ -511,7 +506,7 @@ class Window:
         reply.return_value(self.app.JSC.Value.new_string(context, json.dumps(payload, ensure_ascii=True)))
 
     def send(self, message):
-        if len(self.outbox) >= MAX_OUTBOX:
+        if len(self.outbox) >= self.app.config.runtime.linux_outbox_capacity:
             self.session.record("native", "output_queue_full")
             self.revoke_session()
             return False

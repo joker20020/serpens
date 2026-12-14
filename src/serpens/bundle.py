@@ -183,10 +183,11 @@ def build(config, plan, output, format, loader):
             from serpens.build_windows import build_installer
             icon = config.windows_icon.relative_to(config.root) if config.windows_icon is not None else None
             return build_installer(bundle, output / f"{name}-setup.exe", config.package_id, config.version,
-                                   title=config.title, icon=icon)
+                                   title=config.title, icon=icon, settings=config.build)
         if sys.platform == "linux" and format == "deb":
             from serpens.build_deb import build_deb
             icon = config.linux_icon.relative_to(config.root) if config.linux_icon is not None else None
             return build_deb(bundle, output / f"{name}-amd64.deb",
-                             package_id=config.package_id, version=config.version, title=config.title, icon=icon)
+                             package_id=config.package_id, version=config.version, title=config.title, icon=icon,
+                             settings=config.build)
         raise ValueError(f"{format} is not available on {sys.platform}")

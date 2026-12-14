@@ -11,9 +11,10 @@ shopt -s nullglob
 wheels=("$archives"/serpens_desktop-*.whl)
 plugins=("$archives"/serpens_notes-*.whl)
 generators=("$archives"/create-serpens-*.tgz)
+api_archives=("$archives"/serpens-app-api-*.tgz)
 cli_archives=("$archives"/serpens-app-cli-*.tgz)
-if (( ${#wheels[@]} != 1 || ${#plugins[@]} != 1 || ${#generators[@]} != 1 || ${#cli_archives[@]} != 1 )); then
-    echo "Expected one framework wheel, notes plugin wheel, generator archive, and CLI archive." >&2
+if (( ${#wheels[@]} != 1 || ${#plugins[@]} != 1 || ${#generators[@]} != 1 || ${#cli_archives[@]} != 1 || ${#api_archives[@]} != 1 )); then
+    echo "Expected one framework wheel, notes plugin wheel, generator archive, CLI archive and API archive." >&2
     exit 1
 fi
 
@@ -42,7 +43,7 @@ if [[ "$template" == vanilla ]]; then
         --framework-wheel "${wheels[0]}"
 else
     logged scaffold npm exec --yes --package="${generators[0]}" -- create-serpens "$app" \
-        --template "$template" --framework-wheel "${wheels[0]}" --npm-cli "${cli_archives[0]}"
+        --template "$template" --framework-wheel "${wheels[0]}" --npm-cli "${cli_archives[0]}" --npm-api "${api_archives[0]}"
 fi
 
 cd "$app"
@@ -59,6 +60,20 @@ if [[ "$template" == vanilla ]]; then
     driver=(uv run --no-sync python -m serpens)
 else
     logged npm-install npm install --no-audit --no-fund
+    # Require the bundled TypeScript API to complete IPC before the starter renders.
+    entry=src/main.ts
+    if [[ "$template" == react ]]; then entry=src/main.tsx; fi
+    cat > src/serpens-acceptance.ts <<'TS'
+import { invoke, isSerpens } from "@serpens-app/api/core";
+import { appDataDir } from "@serpens-app/api/path";
+
+if (!isSerpens()) throw new Error("Missing desktop bridge");
+const result = await invoke<{ message: string }>("app.ping", {scope: "desktop", name: "API"});
+if (result.message !== "Hello, API!") throw new Error("Incorrect typed reply");
+const denied = await appDataDir().catch((error: Error) => error.message);
+if (denied !== "PERMISSION_DENIED") throw new Error("Unexpected directory permission");
+TS
+    sed -i '1i import "./serpens-acceptance";' "$entry"
     driver=(npm run serpens --)
 fi
 

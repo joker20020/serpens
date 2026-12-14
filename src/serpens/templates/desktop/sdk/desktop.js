@@ -24,7 +24,7 @@ if (startup) {
   const timeout = setTimeout(() => {
     const status = startup.querySelector("[role=status]");
     if (status) status.textContent = "The desktop connection is taking longer than expected.";
-  }, 10000);
+  }, /* serpens:startup_notice_ms */ __SERPENS_STARTUP_NOTICE_MS__);
   bridge.ready.then(() => {
     clearTimeout(timeout);
     startup.hidden = true;

@@ -22,7 +22,7 @@ def windows_install(config, path):
                      cwd=path.parent)
 
 
-def linux_install(config, path, release):
+def linux_install(config, path, release, settings):
     if config.root != Path("/opt") / config.package_id / "app":
         raise OSError("Updates require an installed Debian package")
     if not Path("/usr/bin/pkexec").is_file():
@@ -32,7 +32,7 @@ def linux_install(config, path, release):
     try:
         details = subprocess.run(
             ["/usr/bin/dpkg-deb", "--show", "--showformat=${Package}\t${Version}\t${Architecture}", str(path)],
-            capture_output=True, text=True, env=system_env, timeout=10,
+            capture_output=True, text=True, env=system_env, timeout=settings.package_check_timeout_seconds,
         )
     except subprocess.TimeoutExpired as error:
         raise OSError("Timed out validating the Debian package") from error
@@ -40,13 +40,15 @@ def linux_install(config, path, release):
         raise OSError("Debian package identity or version does not match the signed release")
 
     # Hold a descriptor to the exact process, even if its PID is reused.
+    # Older framework versions do not expose project build settings.
+    exit_timeout = getattr(getattr(config, "build", None), "update_exit_timeout_ms", 60000)
     parent = os.pidfd_open(os.getpid())
     try:
         helper = Path(__file__).with_name("linux_install.py").read_text(encoding="utf-8")
         with (path.parent / "last-install.log").open("wb") as log:
             subprocess.Popen(
                 ["/usr/bin/python3", "-I", "-c", helper, str(parent), config.package_id, config.version,
-                 str(path), release.sha256],
+                 str(path), release.sha256, str(exit_timeout)],
                 cwd=path.parent, env=system_env, pass_fds=(parent,), start_new_session=True,
                 stdout=log, stderr=subprocess.STDOUT,
             )

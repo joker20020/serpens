@@ -6,6 +6,7 @@ import subprocess
 import pytest
 
 from serpens.build_deb import build_deb
+from serpens.config import BuildSettings
 
 
 @pytest.fixture
@@ -43,6 +44,7 @@ def test_deb_installs_app_and_private_runtime(bundle, tmp_path, monkeypatch, bra
         (bundle / "app" / icon.parent).mkdir()
         (bundle / "app" / icon).write_bytes(b"bundled icon")
         options = {"title": " 档案\\索引 ", "icon": icon}
+    options["settings"] = BuildSettings(maintainer="Example Team", description="Example app", category="Office")
     assert build_deb(bundle, output, package_id="serpens-notes", version="0.1.0", **options) == output
     assert output.is_file()
     if dpkg_deb:
@@ -52,6 +54,8 @@ def test_deb_installs_app_and_private_runtime(bundle, tmp_path, monkeypatch, bra
     assert "Package: serpens-notes\n" in control
     assert "Version: 0.1.0\n" in control
     assert "Architecture: amd64\n" in control
+    assert "Maintainer: Example Team\n" in control
+    assert "Description: Example app\n" in control
     depends = next(line for line in control.splitlines() if line.startswith("Depends: "))
     assert {"gir1.2-gtk-4.0", "gir1.2-webkit-6.0", "python3-gi"} <= set(depends[9:].split(", "))
     assert list((extracted / "DEBIAN").iterdir()) == [extracted / "DEBIAN" / "control"]
@@ -64,6 +68,7 @@ def test_deb_installs_app_and_private_runtime(bundle, tmp_path, monkeypatch, bra
     desktop = extracted / "usr" / "share" / "applications" / "serpens-notes.desktop"
     desktop_entries = desktop.read_text(encoding="utf-8").splitlines()
     assert "Exec=/usr/bin/serpens-notes" in desktop_entries
+    assert "Categories=Office;" in desktop_entries
     if branded:
         assert r"Name=\s档案\\索引\s" in desktop_entries
         assert "Icon=/opt/serpens-notes/app/assets/应用 图标.png" in desktop_entries

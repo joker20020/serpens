@@ -10,6 +10,7 @@ from queue import Empty, SimpleQueue
 from threading import Event, Thread
 from typing import TYPE_CHECKING
 
+from serpens.config import RuntimeSettings
 from serpens.resources import Resources
 from serpens.worker import WorkerEntry, WorkerExited, WorkerFailed, WorkerPool
 
@@ -55,14 +56,18 @@ class _Job:
 class Runtime:
     """Runs async handlers on one loop and synchronous handlers on a bounded pool."""
 
-    def __init__(self, *, workers: int = 4, capacity: int = 32):
+    def __init__(self, *, workers: int | None = None, capacity: int | None = None,
+                 settings: RuntimeSettings = RuntimeSettings()):
+        self.settings = settings
+        workers = settings.workers if workers is None else workers
+        capacity = settings.capacity if capacity is None else capacity
         if workers < 1 or capacity < 1:
             raise ValueError("Worker and capacity limits must be positive")
         self._capacity = capacity
         self._jobs: dict[RequestKey, _Job] = {}
         self._completed: SimpleQueue[Completion] = SimpleQueue()
         self._pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="serpens-command")
-        self.workers = WorkerPool()
+        self.workers = WorkerPool(settings)
         self._cleanup = ThreadPoolExecutor(max_workers=1, thread_name_prefix="serpens-cleanup")
         self._loop = asyncio.new_event_loop()
         self._thread = Thread(target=self._run_loop, name="serpens-async", daemon=True)
@@ -182,7 +187,7 @@ class Runtime:
             self._loop.stop()
 
         self._loop.call_soon_threadsafe(self._loop.create_task, finish())
-        self._thread.join(timeout=2)
+        self._thread.join(timeout=self.settings.async_shutdown_timeout_ms / 1000)
         # A handler that delays cancellation can finish on the daemon loop.
         if self._thread.is_alive():
             _log.warning("Async command cleanup exceeded the shutdown wait")
