@@ -38,7 +38,14 @@ jobs:
           cp .github/scripts/{run-distribution-acceptance,run-ubuntu-desktop,run-with-diagnostics}.sh "$archives"
           cd "$archives"
           sha256sum -- *.whl *.tgz > SHA256SUMS
-      - name: Test and pack the Windows preview plugins
+      - name: Check desktop API mappings and plugin clients
+        run: |
+          npm install --ignore-scripts --no-save --prefix .artifacts/tauri-check @tauri-apps/api@2.13.0
+          node scripts/check-tauri-api.mjs .artifacts/tauri-check/node_modules/@tauri-apps/api --serpens
+          npm ci --prefix packages/plugin-desktop --ignore-scripts --no-audit --no-fund
+          npm test --prefix packages/plugin-desktop
+          uv run --locked python plugins/desktop/build.py --out-dir "$RUNNER_TEMP/desktop-plugins"
+      - name: Test and pack the desktop preview plugins
         run: |
           preview="$RUNNER_TEMP/shortcut-preview"
           mkdir -p "$preview"

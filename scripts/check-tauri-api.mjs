@@ -40,10 +40,12 @@ for (const file of readdirSync(root, { recursive: true })) {
 
 const doc = readFileSync(new URL("../docs/tauri-api-index.md", import.meta.url), "utf8");
 const listed = [];
+const mapped = [];
 const counts = new Map();
 for (const [, owner, status, row] of doc.matchAll(/^\| `([^`]+)` \| (对应|受限|缺失|移动端) \| (.+) \|$/gm)) {
   for (const [, member] of row.matchAll(/`([^`]+)`/g)) {
     listed.push(owner + "." + member);
+    if (status === "对应" || status === "受限") mapped.push({owner, member});
     counts.set(status, (counts.get(status) ?? 0) + 1);
   }
 }
@@ -55,5 +57,34 @@ assert(doc.includes("共 " + names.size + " 个名称"));
 for (const [status, count] of counts) {
   const label = { 对应: "有对应", 移动端: "为移动端" }[status] ?? status;
   assert(doc.includes(count + " 个" + label), "Update the " + status + " count");
+}
+if (process.argv.includes("--serpens")) {
+  const program = ts.createProgram([...new Set(mapped.map(({owner}) => owner.split(".")[0]))].map(module =>
+    ts.sys.resolvePath("packages/api/dist/" + module + ".d.ts")), {
+      module: ts.ModuleKind.NodeNext, target: ts.ScriptTarget.ESNext, skipLibCheck: true,
+    });
+  const checker = program.getTypeChecker();
+  const aliases = {"app.getTauriVersion": "getSerpensVersion", "core.isTauri": "isSerpens"};
+  for (const {owner, member} of mapped) {
+    const [module, type] = owner.split(".");
+    const symbol = program.getSourceFile(ts.sys.resolvePath("packages/api/dist/" + module + ".d.ts"))?.symbol;
+    assert(symbol, "Build @serpens-app/api first");
+    const expected = owner + "." + member;
+    const key = type === "MenuItemBase" ? "MenuItem" : type ?? aliases[expected] ?? member;
+    let entry = checker.getExportsOfModule(symbol).find(item => item.name === key);
+    assert(entry, "Missing Serpens export for " + expected);
+    if (!type) continue;
+    if (entry.flags & ts.SymbolFlags.Alias) entry = checker.getAliasedSymbol(entry);
+    const instance = checker.getDeclaredTypeOfSymbol(entry);
+    const factory = checker.getTypeOfSymbol(entry);
+    if (member === "constructor") {
+      assert(factory.getConstructSignatures().length, expected);
+    } else {
+      const properties = [...instance.getProperties(), ...factory.getProperties()];
+      assert(properties.some(p => p.name === member || (member.startsWith("[") &&
+        p.declarations?.some(d => d.name?.getText() === member))), expected);
+    }
+  }
+  console.log(mapped.length, "Serpens declaration mappings checked");
 }
 console.log(manifest.version, names.size, "API entries,", events.size, "events", Object.fromEntries(counts));

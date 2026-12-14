@@ -54,6 +54,19 @@ jobs:
             .venv/bin/python -m pytest tests/e2e -s -vv -o faulthandler_timeout=20 \
             --desktop="$DESKTOP" --ipc-mode="$IPC_MODE" \
             --acceptance-report=.artifacts/native.jsonl
+      - name: Exercise the desktop plugin wheels on the selected display
+        env:
+          SERPENS_TEST_UNIX_DESKTOP: "1"
+        run: |
+          if [[ "$DESKTOP" == x11 ]]; then
+            sudo apt-get install -y --no-install-recommends xdotool dunst libglib2.0-bin
+          fi
+          uv build --wheel --out-dir .artifacts/platform plugins/global-shortcut
+          uv build --wheel --out-dir .artifacts/platform plugins/notifications
+          uv pip install --no-deps .artifacts/platform/*.whl
+          uv pip install 'python-xlib>=0.33'
+          bash .github/scripts/run-ubuntu-desktop.sh "$DESKTOP" \
+            .venv/bin/python -m pytest tests/platforms/ -vv -s
       - name: Reject the other GTK display backend
         if: matrix.mode == 'brownfield'
         run: |
@@ -106,6 +119,23 @@ jobs:
         run: |
           cp -R examples/notes .artifacts/release-project
           printf '\nprocess_commands = ["notes.read"]\n' >> .artifacts/release-project/serpens.toml
+          cat >> .artifacts/release-project/serpens.toml <<'EOF'
+          [build.localized_names]
+          zh-CN = "Serpens Notes"
+          [build.license]
+          default = "license.txt"
+          require_acceptance = false
+          [[build.file_associations]]
+          id = "note"
+          extensions = ["serpensnote"]
+          name = "Serpens Note"
+          mime = "application/x-serpens-note"
+          [[build.protocols]]
+          id = "open"
+          schemes = ["serpens-notes"]
+          hosts = ["open"]
+          EOF
+          printf 'Acceptance smoke fixture\n' > .artifacts/release-project/license.txt
           cp -R .artifacts/release-project .artifacts/upgrade-project
           .venv/bin/python - <<'PY'
           from pathlib import Path
@@ -198,15 +228,40 @@ jobs:
                .checks.worker == "reaped" and (.checks.numpy | length > 0)' "$report"
           }
 
+          desktop=/usr/share/applications/serpens-notes.desktop
+          mime=/usr/share/mime/packages/serpens-notes.xml
+          descriptor=/usr/share/doc/serpens-notes/copyright
+          check_metadata() {
+            desktop-file-validate "$desktop"
+            grep -Fq 'Name[zh_CN]=Serpens Notes' "$desktop"
+            grep -Fq 'x-scheme-handler/serpens-notes' /usr/share/applications/mimeinfo.cache
+            grep -Fq 'application/x-serpens-note:*.serpensnote' /usr/share/mime/globs2
+            grep -Fq 'Acceptance smoke fixture' "$descriptor"
+            test -f "$mime"
+          }
+          check_metadata
           verify_offline installed
           printf '%s\n' "$GITHUB_SHA" > "$profile/user-data.txt"
           original_version=$(dpkg-query -W -f='${Version}' serpens-notes)
           sudo apt-get install -y --no-install-recommends "$package_dir"/upgrade/serpens-notes-*-"$IPC_MODE"-amd64.deb
           upgraded_version=$(dpkg-query -W -f='${Version}' serpens-notes)
           dpkg --compare-versions "$upgraded_version" gt "$original_version"
+          check_metadata
           verify_offline upgraded
           test "$(cat "$profile/user-data.txt")" = "$GITHUB_SHA"
           printf '%s -> %s: user data preserved\n' "$original_version" "$upgraded_version" > "$artifacts/upgrade.txt"
+          HOME="$smoke_home" XDG_DATA_HOME="$smoke_home/.local/share" /usr/bin/serpens-notes --serpens-clean-cache
+          test ! -d "$profile/cache"
+          sudo apt-get purge -y serpens-notes
+          for owned in "$desktop" "$mime" "$descriptor" /usr/bin/serpens-notes /opt/serpens-notes; do
+            test ! -e "$owned"
+          done
+          if grep -Fq 'x-scheme-handler/serpens-notes' /usr/share/applications/mimeinfo.cache ||
+             grep -Fq 'application/x-serpens-note:*.serpensnote' /usr/share/mime/globs2; then
+            echo "Desktop databases retained the removed application" >&2
+            exit 1
+          fi
+          test "$(cat "$profile/user-data.txt")" = "$GITHUB_SHA"
       - uses: actions/upload-artifact@v7
         if: always()
         with:

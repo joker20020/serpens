@@ -12,7 +12,9 @@ permissions:
 jobs:
   webkit:
     runs-on: macos-26
-    timeout-minutes: 10
+    timeout-minutes: 20
+    env:
+      UV_MANAGED_PYTHON: "1"
     steps:
       - uses: actions/checkout@v7
         with:
@@ -24,3 +26,12 @@ jobs:
         run: |
           uv sync --locked --python 3.12
           .venv/bin/python -m pytest tests/macos -vv -s
+      - name: Exercise native plugins and move the bundled interpreter
+        env:
+          SERPENS_TEST_UNIX_DESKTOP: "1"
+        run: |
+          uv build --wheel --out-dir .artifacts/platform plugins/global-shortcut
+          uv build --wheel --out-dir .artifacts/platform plugins/notifications
+          uv pip install --no-deps .artifacts/platform/*.whl
+          uv pip install 'pyobjc-framework-UserNotifications>=10'
+          .venv/bin/python -m pytest tests/platforms/ -vv -s
