@@ -34,4 +34,5 @@ jobs:
           uv build --wheel --out-dir .artifacts/platform plugins/notifications
           uv pip install --no-deps .artifacts/platform/*.whl
           uv pip install 'pyobjc-framework-UserNotifications>=10'
-          .venv/bin/python -m pytest tests/platforms/ -vv -s
+          bash .github/scripts/run-with-diagnostics.sh .artifacts/platform.log \
+            .venv/bin/python -m pytest tests/platforms/ -vv -s

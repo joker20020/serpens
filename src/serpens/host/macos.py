@@ -247,7 +247,8 @@ class Window(WebKitSession):
         self.widget.setDelegate_(self.delegate)
         self.widget.setTitle_(app.config.window_title(label))
         self.widget.center()
-        self.view = _WKView.alloc().initWithFrame_configuration_(rect, config)
+        from .webkit_drop import create_cocoa_view
+        self.view = create_cocoa_view(self, _WKView, rect, config)
         if getattr(app, "devtools", False) and hasattr(self.view, "setInspectable_"):
             self.view.setInspectable_(True)
         self.view.setNavigationDelegate_(self.delegate)
@@ -264,7 +265,7 @@ class Window(WebKitSession):
         return self.session is not None and self.session.ready
 
     def start(self):
-        if self.app.visible and not self.is_menu:
+        if self.app.visible and not self.is_menu and not getattr(self, "embedded", False):
             self.widget.makeKeyAndOrderFront_(None)
         url = F.NSURL.URLWithString_(self.origins.app_url)
         self.view.loadRequest_(F.NSURLRequest.requestWithURL_(url))
@@ -320,6 +321,8 @@ class Window(WebKitSession):
             self.tray = None
 
     def control(self, action, value):
+        if getattr(self, "embedded", False):
+            return self.child_view.control(action, value)
         widget = self.widget
         if action == "tray":
             return run_tray_action(self, value)
@@ -379,6 +382,8 @@ class Window(WebKitSession):
         if self.closed:
             return
         self.closed = True
+        from .webkit_children import close_children
+        close_children(self)
         self.remove_tray()
         self.revoke_session()
         self.manager.removeScriptMessageHandlerForName_contentWorld_("serpens", self.world)

@@ -245,6 +245,9 @@ def control(window, action, value):
     if action == "destroy":
         window.close()
         return True
+    if getattr(window, "embedded", False) and action not in {
+            "set-zoom", "zoom", "set-background-color", "theme", "set-cursor-visible", "set-cursor-icon"}:
+        return window.child_view.control(action, value)
     return (_gtk if window.platform == "linux" else _mac)(window, action, value)
 
 

@@ -154,6 +154,8 @@ class Window(WebKitSession):
         self.view = app.WebKit.WebView(
             web_context=app.context, network_session=app.network, user_content_manager=self.manager,
         )
+        from .webkit_drop import attach_gtk
+        attach_gtk(self)
         if getattr(app, "devtools", False):
             self.view.get_settings().set_enable_developer_extras(True)
         self.listen(self.view, "decide-policy", self.decide_policy, True)
@@ -170,7 +172,13 @@ class Window(WebKitSession):
             self.listen(self.widget, "notify::is-active", self.menu_focus_changed)
         self.root_box = app.Gtk.Box.new(app.Gtk.Orientation.VERTICAL, 0)
         self.view.set_vexpand(True)
-        self.root_box.append(self.view)
+        if app.config.deferred_windows:
+            self.stack = app.Gtk.Overlay.new()
+            self.stack.set_vexpand(True)
+            self.stack.set_child(self.view)
+            self.root_box.append(self.stack)
+        else:
+            self.root_box.append(self.view)
         self.widget.set_child(self.root_box)
         if app.config.minimize_to_tray and label == app.config.windows[0]:
             self.add_tray_minimize_button()
@@ -195,7 +203,7 @@ class Window(WebKitSession):
         self.events.append((source, source.connect(signal, dispatch)))
 
     def start(self):
-        if self.app.visible and not self.is_menu:
+        if self.app.visible and not self.is_menu and not getattr(self, "embedded", False):
             self.widget.present()
         self.view.load_uri(self.origins.app_url)
 
@@ -306,6 +314,8 @@ class Window(WebKitSession):
         return True
 
     def control(self, action, value):
+        if getattr(self, "embedded", False):
+            return self.child_view.control(action, value)
         widget = self.widget
         if action == "tray":
             return run_tray_action(self, value)
@@ -388,6 +398,8 @@ class Window(WebKitSession):
         if self.closed or (signal and self.intercept_close()):
             return True
         self.closed = True
+        from .webkit_children import close_children
+        close_children(self)
         self.close_tray()
         self.revoke_session()
         for source, handler in reversed(self.events):

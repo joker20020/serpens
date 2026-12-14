@@ -184,8 +184,6 @@ def manage(caller, operation, instance, value):
     if action in {"create", "child", "webview"}:
         if label not in app.config.deferred_windows or target is not None or instance:
             raise ValueError(label)
-        if action == "webview" and not hasattr(caller, "desktop"):
-            raise NotImplementedError
         target = type(caller)(app, label)
         app.windows[label] = target
         try:
@@ -222,6 +220,11 @@ def attach(target, parent, embedded):
         current = current.app.windows.get(getattr(current, "parent", None))
     if hasattr(target, "desktop"):
         target.desktop.attach(parent, embedded)
+    elif embedded:
+        from serpens.host.webkit_children import Child
+        if not hasattr(target, "child_view"):
+            target.child_view = Child(target)
+        target.child_view.attach(parent)
     elif target.platform == "linux":
         target.widget.set_transient_for(parent.widget)
         target.widget.set_destroy_with_parent(True)

@@ -13,18 +13,22 @@
 | [packages](../packages/) | API、CLI、脚手架与插件 TypeScript 包 |
 | [contracts](../tests/contracts/)、[e2e](../tests/e2e/)、[platforms](../tests/platforms/) | 契约、双模式真实 WebView 与目标系统服务测试 |
 
+## CI 复验
+
+首批 [macOS 26 运行器](https://github.com/joker20020/serpens/actions/runs/49355162196)通过两种模式的 WKWebView、菜单、托盘、插件和迁移后应用包测试。该记录不覆盖后加的嵌入视图、拖放或其他 CPU 架构。首批 Linux 结果暴露 Wayland 窗口初始化问题。修正 GDK 类型加载时序后，[Ubuntu 24.04](https://github.com/joker20020/serpens/actions/runs/49355871815)两种模式的 Wayland 原生测试和四组 deb 安装、离线启动、升级和卸载测试通过。另见 [Windows 安装器](https://github.com/joker20020/serpens/actions/runs/49355871636)与 [npm、pip 分发验收](https://github.com/joker20020/serpens/actions/runs/49355871665)。
+
 ## 本地结果
 
 | 阶段 | 测试结果 | 仍需原生验证的范围 |
 | --- | --- | --- |
 | 12 | Linux、macOS 的插件、配置与构建器有契约测试及独立工作流 | 两种 Linux 显示后端和 macOS 原生服务，尤其是 Wayland 快捷键门户、系统同意或拒绝、通知冷启动 |
 | 13 | 两种模式真实跨文档定向收发、拒绝、背压、重载失效、Channel 与缓冲区通过。16 个事件分别测试订阅、投递和撤权 | 系统休眠、恢复和全部原生硬件事件 |
-| 14–15 | Win32 父子窗口重挂、嵌入视图、菜单、双托盘、任务栏进度、叠加图标和浏览数据清理。使用合成文件数据通过原生拖放回调到达网页 | 手动鼠标拖放、多屏热插拔、视觉效果及桌面面板重启。WebKit 尚无嵌入式子视图与原生文件拖放 |
+| 14–15 | Win32 父子窗口重挂、嵌入视图、菜单、双托盘、任务栏进度、叠加图标和浏览数据清理。使用合成文件数据通过原生拖放回调到达网页 | 手动鼠标拖放、多屏热插拔、视觉效果及桌面面板重启。WebKit 新增[嵌入子视图](../tests/platforms/test_unix_children.py)和[文件拖放](../tests/platforms/test_unix_drop.py)专项，需以新增工作流结果为准 |
 | 16 | 两种模式加载全部 23 个插件，检查未授权调用，实际调用 CLI、OS、Store、单实例。独立更新器、传输和权限有契约测试 | 系统选择器、定位授权、开机登录、全机更新及签名回滚等实际交互 |
 | 17 | 本地 wheel 与 npm 包创建 HTML、Vue、React。Vite 双模式渲染、调用和拒绝通过。React Isolation 与 Vue Brownfield 组件热更新保留原文档，关闭 Vite 后目录包可独立启动。测试 SDK 和 Selenium 各自跑通两模式 | GTK 与 WKWebView 使用原生测试 SDK，未提供等同 Windows 的 Selenium 接入 |
 | 18 | HTML 模板 Brownfield 在当前用户 NSIS 和 WiX 5 MSI 下完成安装、启动、拒绝越权和卸载。核对活动注册项、安装目录、快捷方式和探针缓存。Windows SDK 构建并解包未签名 MSIX | 受信签名、MSIX 安装、干净机器、交互 UAC、第二账户、各目标发行版、Apple 签名公证与商店审核 |
 
-最后一轮 Python 契约和平台测试 334 项通过，12 项依赖 POSIX 或 Unix 原生环境而跳过。Windows 端到端 Brownfield 34 项通过，11 项跳过（含 4 项 Isolation 专属）。Isolation 38 项通过，7 项跳过。两组均跳过 GTK 专属项目。四个 TS 包共 18 项通过。运行[声明核对](tauri-api-index.md#复核方式)可检查 310 个桌面名称的入口映射，不能替代行为测试。
+Windows 首轮完整 Python 契约和平台测试 334 项通过，12 项依赖 POSIX 或 Unix 原生环境而跳过。Windows 端到端 Brownfield 34 项通过，11 项跳过（含 4 项 Isolation 专属）。Isolation 38 项通过，7 项跳过。两组均跳过 GTK 专属项目。四个 TS 包共 18 项通过。运行[声明核对](tauri-api-index.md#复核方式)可检查 310 个桌面名称的入口映射，不能替代行为测试。
 
 ## 复现
 

@@ -285,6 +285,15 @@ class WebKitSession:
             self.reply(context, reply, self.outbox.popleft())
 
     def revoke_session(self):
+        if hasattr(self, "file_drop"):
+            self.file_drop.reset()
+            if self.closed:
+                if self.platform == "linux":
+                    self.file_drop.close()
+                else:
+                    self.view.unregisterDraggedTypes()
+                    self.view.serpens_drop = None
+                del self.file_drop
         if hasattr(self, "menus"):
             self.menus.close()
         self.pending_close = None

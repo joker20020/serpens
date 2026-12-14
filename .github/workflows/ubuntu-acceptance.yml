@@ -65,7 +65,8 @@ jobs:
           uv build --wheel --out-dir .artifacts/platform plugins/notifications
           uv pip install --no-deps .artifacts/platform/*.whl
           uv pip install 'python-xlib>=0.33'
-          bash .github/scripts/run-ubuntu-desktop.sh "$DESKTOP" \
+          bash .github/scripts/run-with-diagnostics.sh .artifacts/platform.log \
+            bash .github/scripts/run-ubuntu-desktop.sh "$DESKTOP" \
             .venv/bin/python -m pytest tests/platforms/ -vv -s
       - name: Reject the other GTK display backend
         if: matrix.mode == 'brownfield'
@@ -89,6 +90,7 @@ jobs:
           path: |
             .artifacts/*.jsonl
             .artifacts/native.log
+            .artifacts/platform.log
             .artifacts/sandbox.log
           include-hidden-files: true
 

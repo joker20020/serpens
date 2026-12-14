@@ -31,14 +31,17 @@ if "GTK could not open a Wayland or X11 display" in log or "Weston did not creat
     findings.append("The native display could not be opened.")
 if "Timed out waiting for document handshake" in log:
     findings.append("The WebView document handshake timed out.")
-failures = re.findall(r"^(?:ERROR|FAILED) (tests/e2e/\w+\.py::\w+)\b", log, re.MULTILINE)
+failures = re.findall(r"^(?:ERROR|FAILED) (tests/(?:e2e|platforms|macos)/\w+\.py::\w+)\b", log, re.MULTILINE)
 if failures:
     findings.append("Failing cases: " + ", ".join(dict.fromkeys(failures)) + ".")
 locations = re.findall(r"(?:src/)?serpens/([\w/]+\.py:\d+): ([\w.]+(?:Error|Exception))\b", log)
 if locations:
     findings.append("Source: " + ", ".join(dict.fromkeys(f"{path} {kind}" for path, kind in locations)) + ".")
+checks = re.findall(r"^(tests/(?:platforms|macos|e2e)/\w+\.py:\d+): (\w+)", log, re.MULTILINE)
+if checks:
+    findings.append("Assertions: " + ", ".join(dict.fromkeys(f"{path} {kind}" for path, kind in checks)) + ".")
 message = " ".join(findings).replace("%", "%25")
-print(f"::error title=Ubuntu desktop acceptance::{message} See the job log for details.")
+print(f"::error title=Desktop acceptance::{message} See the job log for details.")
 PY
 fi
 exit "$status"

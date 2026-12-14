@@ -47,14 +47,14 @@ export async function openPanel() {
 | 查找 | `Window.getAll()`、`Window.getFocusedWindow()`、`getCurrentWindow().info()` 和 `Window.getByLabel("panel")` 分别需要 `list`、`focused`、`current` 和 `get:panel` |
 | 其他窗口 | 查找、创建或枚举返回的句柄使用 `serpens:window-manage` 的 `操作:标签`。例如 `panel.show()` 要求 `show:panel`。同一条调用不会自动获得对其他实例的控制 |
 | 从属窗口 | `Window.create("panel", "child")` 需要 `child:panel`。调用 `panel.reparent()` 将调用者设为新父窗口，需要 `reparent:panel`。仅允许延后创建的目标，禁止所有权循环 |
-| 内嵌 WebView | `Webview.create("panel")` 需要 `webview:panel`。Windows 创建独立子 HWND、控制器与会话。可用 `setPosition`、`setSize` 和 `setZoom` 布局，`setAutoResize(true)` 自动填满父窗口，需要 `set-auto-resize:panel` |
+| 内嵌 WebView | `Webview.create("panel")` 需要 `webview:panel`。每个子视图有独立的 WebView 与 IPC 会话。Windows 使用子 HWND，GTK 和 macOS 支持在顶层应用窗口内嵌入一层，不接受托盘菜单窗口作父窗口。可用 `setPosition`、`setSize` 和 `setZoom` 布局，`setAutoResize(true)` 自动填满父窗口，需要 `set-auto-resize:panel` |
 | 系统级关闭 | `close()` 走正常关闭流程，`destroy()` 直接销毁。给前端开放强制销毁前请考虑未保存内容 |
 
 `@serpens-app/api/webviewWindow` 提供 `WebviewWindow`、`getCurrentWebviewWindow` 与 `getAllWebviewWindows`。`@serpens-app/api/webview` 中的 `getAllWebviews()` 列出每个宿主对应的 WebView，包括嵌入项。
 
 ## 坐标和原生状态
 
-宿主接口使用整数物理像素。使用 `LogicalPosition`、`LogicalSize` 的 `toPhysical(scale)` 转换逻辑值。顶层位置使用桌面坐标，可为负数。嵌入视图的位置相对父窗口客户区。尺寸范围为 1 至 32767，网页缩放范围为 0.25 至 5。移动到新的显示器后重新读取缩放系数。
+宿主接口使用整数物理像素。使用 `LogicalPosition`、`LogicalSize` 的 `toPhysical(scale)` 转换逻辑值。顶层位置使用桌面坐标，可为负数。嵌入视图的位置相对父窗口客户区，GTK 要求横纵坐标都非负。尺寸范围为 1 至 32767，网页缩放范围为 0.25 至 5。移动到新的显示器后重新读取缩放系数。
 
 - `availableMonitors()`、`primaryMonitor()`、`currentMonitor()`、`monitorFromPoint(x,y)`、`cursorPosition()` 分别使用同名短横线操作名，如 `monitor-from-point`。工作区 `workArea` 不含任务栏。有些显示服务不提供主屏标识或工作区，字段可能为 `null`。
 - `innerSize()` 返回内容尺寸，`outerSize()` 包含系统边框。使用 `setSizeConstraints(min, max)` 设置最小和最大尺寸，用 `null` 清除。可用 `setFullscreenOnMonitor(name)` 切换屏幕，`setFullscreen(false)` 恢复。
@@ -90,7 +90,16 @@ await unlisten()
 
 关闭请求有效期为两秒。需要确认时先取消本次请求，待用户确认后再调用 `close()`。没有监听者时沿用原生关闭流程。`destroy()` 和应用退出不等待此回调。
 
-`onMoved`、`onResized`、`onScaleChanged`、`onThemeChanged` 对应 `tauri://move`、`tauri://resize`、`tauri://scale-change`、`tauri://theme-changed`。`onFocusChanged` 要同时授权 `tauri://focus` 与 `tauri://blur`。使用 `onDragDropEvent` 时为接收窗口授予 `tauri://drag-enter`、`tauri://drag-over`、`tauri://drag-drop`、`tauri://drag-leave`。Windows 启用原生拖放后会接管浏览器外部拖放。进入和投放事件可能包含本机路径，文件读写仍须单独授权。
+`onMoved`、`onResized`、`onScaleChanged`、`onThemeChanged` 对应 `tauri://move`、`tauri://resize`、`tauri://scale-change`、`tauri://theme-changed`。`onFocusChanged` 要同时授权 `tauri://focus` 与 `tauri://blur`。使用 `onDragDropEvent` 时为接收窗口授予 `tauri://drag-enter`、`tauri://drag-over`、`tauri://drag-drop`、`tauri://drag-leave`。只有给窗口授权拖放事件，宿主才会安装原生文件拖放处理器。Windows 使用 OLE，Ubuntu 的 Wayland 和 X11 均使用 GTK 4 的 `DropTarget`，macOS 使用 AppKit 的 `NSDraggingDestination`。授权后原生处理器可能接管浏览器的外部文件拖放。
+
+```ts
+const stopDrop = await getCurrentWindow().onDragDropEvent(event => {
+  if (event.type === "drop") console.log(event.position, event.paths)
+})
+// 卸载组件时调用 await stopDrop()
+```
+
+进入和投放事件携带 `paths` 以及 `position`。悬停只发送坐标，离开不附带路径或坐标。坐标以内容区域左上角为原点，单位为物理像素，不依赖合成器提供全局坐标。GTK 异步加载文件列表，鼠标进入和事件到达之间可能有短暂延迟。WebKit 仅接收本地文件路径，每次最多 32 项，路径总长最多 4000 个字符。授权按事件分别检查，重载后旧拖放会话失效。事件提供的文件名仍需校验，文件读写须单独授权。
 
 在当前文档注册 `listen`、`once`。业务事件 `emit` 与 `emitTo` 沿用 event 模块的发送和接收权限，发送源始终来自实际文档。
 
@@ -160,9 +169,9 @@ export async function installMenu() {
 | Windows 11 / WebView2 | 动态顶层窗口、嵌入 WebView、显示器、菜单栏、动态图标、关闭拦截、文件拖放和当前浏览配置管理。显示器热插拔、实际鼠标拖放、DWM 视觉效果及多屏焦点切换仍需交互验收 |
 | Ubuntu / GTK 4 | 动态顶层窗口、从属窗口、可调整大小、缩放、显示器、全屏、动态菜单、状态栏图标和当前浏览数据清理。桌面合成器控制窗口位置，程序不能保证绝对定位。Wayland 和 X11 待原生验收 |
 | macOS / AppKit | 动态顶层窗口、从属窗口、窗口定位与尺寸、缩放、主题、Dock 显隐和角标、标题栏样式、跨工作区显示、`setSimpleFullscreen()` 无边框全屏、菜单、状态栏图标和当前浏览数据清理。角标作用于应用。待原生验收 |
-| WebKit 宿主 | 当前未提供 Windows 的嵌入子视图和原生文件拖放。未实现的调用返回 `UNSUPPORTED`。已有静态托盘配置不受影响 |
+| WebKit 宿主 | 支持在非菜单顶层窗口内嵌入一层 WebView，GTK 的嵌入位置不能为负数。GTK 与 AppKit 的拖放验收使用原生文件列表和粘贴板驱动回调，实际鼠标拖放仍需目标桌面验证。未实现的调用返回 `UNSUPPORTED`。已有静态托盘配置不受影响 |
 
-专项验证位于 [GTK 与 AppKit](../tests/platforms/test_unix_menus.py)、[Linux D-Bus 托盘](../tests/e2e/test_linux_tray.py)、[Windows E2E](../tests/e2e/test_desktop_controls.py) 和 [前端测试](../packages/api/test/desktop.test.mjs)。在带桌面会话的 Windows 机器运行下列命令。`SERPENS_TEST_NOTIFY_ICON=1` 会请求真实的可见通知区域图标，需要资源管理器运行。
+专项验证位于 [WebKit 拖放](../tests/platforms/test_unix_drop.py)、[GTK 与 AppKit](../tests/platforms/test_unix_menus.py)、[Linux D-Bus 托盘](../tests/e2e/test_linux_tray.py)、[Windows E2E](../tests/e2e/test_desktop_controls.py) 和 [前端测试](../packages/api/test/desktop.test.mjs)。在带桌面会话的 Windows 机器运行下列命令。`SERPENS_TEST_NOTIFY_ICON=1` 会请求真实的可见通知区域图标，需要资源管理器运行。
 
 ```powershell
 $env:SERPENS_TEST_NOTIFY_ICON = "1"

@@ -22,7 +22,7 @@
 | app | [应用 API](../packages/api/src/app.ts) 的 `getSerpensVersion` 返回框架版本。Profile 与 DataStore 仅能查询并清理当前存储，不能删除任意磁盘目录。Dock 只适用于 macOS |
 | core、event、mocks | [IPC 与资源](ipc-resources.md)使用 `isSerpens`、JSON 消息、具有作用域的订阅和插件自己的授权请求。回调不生成 Tauri 内部标识符。模拟桥只覆盖单元测试 |
 | dpi、window | [坐标](../packages/api/src/dpi.ts)与[窗口](desktop-api.md)使用 Serpens 序列化标记。创建使用异步 `Window.create`，只能选择预声明标签。平台不适用的操作可能返回 `UNSUPPORTED` |
-| webview、webviewWindow | [Webview](../packages/api/src/webview.ts) 包装窗口，嵌入仅限 Windows，WebviewWindow 复用 Window。重挂以调用者为父窗 |
+| webview、webviewWindow | [Webview](../packages/api/src/webview.ts) 包装窗口，WebKit 允许嵌入一层，WebviewWindow 复用 Window。重挂以调用者为父窗 |
 | menu、tray | [菜单](../packages/api/src/menu.ts)的基础 ID 由 MenuItem 提供。菜单安装、系统图标、托盘手势及应用专属菜单依赖平台，见[宿主限制](desktop-api.md) |
 | image、path | [图像](../packages/api/src/image.ts)按文档管理，文件来源和外部程序仅限声明项。[路径](../packages/api/src/path.ts)采用目标系统语义和异步授权 |
 

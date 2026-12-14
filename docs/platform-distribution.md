@@ -80,7 +80,7 @@ require_acceptance = true
 "/Applications/example-notes.app/Contents/MacOS/example-notes" --serpens-clean-cache
 ```
 
-命令清理当前身份的激活队列、锁和通知票据，Linux 还清理默认 WebKit 网络缓存。未处理的通知点击会失效。不会跨账户遍历用户目录，不删除偏好、许可记录、Cookie、页面存储、用户文档或自定义配置目录。macOS 的 WKWebView 使用非持久化数据存储。若应用启用了登录启动，请先通过应用设置关闭。卸载 deb 时再执行 `sudo apt purge example-notes`。便携应用删除其独立文件或应用包。系统包的入口由对应包管理器维护，用户手动设置的关联或快捷方式需在桌面设置中处理。
+命令清理当前身份的激活队列、锁和通知票据，Linux 还清理默认 WebKit 网络缓存。未处理的通知点击会失效。不会跨账户遍历用户目录，不删除偏好、许可记录、Cookie、页面存储、用户文档或自定义配置目录。macOS 的 WKWebView 使用非持久化数据存储。若应用启用了登录启动，可改用 `--serpens-uninstall-cleanup` 同时清理当前用户对应的启动记录。卸载 deb 时再执行 `sudo apt purge example-notes`。便携应用删除其独立文件或应用包。系统包的入口由对应包管理器维护，用户手动设置的关联或快捷方式需在桌面设置中处理。
 
 ## 验收范围
 
