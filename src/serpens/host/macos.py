@@ -70,20 +70,24 @@ class _Reply:
         self.finish(None, message)
 
 
-# Resolve the lazy WebKit framework before PyObjC compiles the delegate methods.
-# Block signatures must be available at class creation time.
 _WKView = WK.WKWebView
-for selector, types in (
-    (b"webView:decidePolicyForNavigationAction:decisionHandler:", (b"q",)),
-    (b"userContentController:didReceiveScriptMessage:replyHandler:", (b"@", b"@")),
-):
+
+
+def _block_copy(*types):
+    # WebKit may pass a block without runtime signature information. Bind
+    # Block_copy with the protocol's exact return metadata, locally rather
+    # than changing the global metadata of NSObject. PyObjC owns the copy.
     signature = {"retval": {"type": b"v"}, "arguments": {
         index: {"type": encoding} for index, encoding in enumerate((b"^v", *types))
     }}
-    objc.registerMetaDataForSelector(b"NSObject", selector, {
-        "retval": {"type": b"v"},
-        "arguments": {2: {"type": b"@"}, 3: {"type": b"@"}, 4: {"type": b"@?", "callable": signature}},
-    })
+    functions = {}
+    metadata = {"retval": {"already_retained": True, "callable": signature}}
+    objc.loadBundleFunctions(None, functions, [("_Block_copy", b"@?@", "", metadata)], False)
+    return functions["_Block_copy"]
+
+
+_copy_decision = _block_copy(b"q")
+_copy_reply = _block_copy(b"@", b"@")
 
 
 class SerpensDelegate(F.NSObject, protocols=[
@@ -119,7 +123,7 @@ class SerpensDelegate(F.NSObject, protocols=[
                 window.revoke_session()
         elif frame is not None:
             allowed = url == window.frame_uri and not window.frame_served
-        decide(WK.WKNavigationActionPolicyAllow if allowed else WK.WKNavigationActionPolicyCancel)
+        _copy_decision(decide)(WK.WKNavigationActionPolicyAllow if allowed else WK.WKNavigationActionPolicyCancel)
 
     def webView_didFinishNavigation_(self, view, navigation):
         window = self.owner
@@ -133,7 +137,7 @@ class SerpensDelegate(F.NSObject, protocols=[
     @objc.typedSelector(b"v@:@@@?")
     def userContentController_didReceiveScriptMessage_replyHandler_(self, controller, message, callback):
         window = self.owner
-        reply = _Reply(callback)
+        reply = _Reply(_copy_reply(callback))
         frame = message.frameInfo()
         raw = message.body()
         url = str(frame.request().URL().absoluteString())
