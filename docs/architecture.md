@@ -4,7 +4,7 @@
 
 本文面向框架实现者、应用开发者和插件作者。第 1–3 节定义宿主和平台边界，第 4–6 节描述调用、执行与交付，第 7–10 节定义公共概念、安全策略、插件协议和高级机制，第 11 节给出发布条件。文中的示例用于说明设计目标。当前可用的字段、调用方式及平台差异见 [应用开发](development.md)、[IPC 与权限](ipc-security.md) 和 [插件开发](plugins.md)。
 
-Serpens 从本地 HTML 和 JavaScript 加载前端。Vue 和 React 项目由 npm CLI 构建静态资源并启动桌面宿主。开发服务器热更新、独立 TypeScript 包、自选基础解释器和额外动态库配置属于设计方向。应用作者可通过发行平台的原生包验证结果核对兼容性。
+Serpens 从本地 HTML 和 JavaScript 加载前端。Vue 和 React 项目由 npm CLI 构建静态资源并启动桌面宿主。独立 TypeScript 包 `@serpens-app/api` 在调用时连接宿主注入的桌面桥，命令、事件和目录查询复用当前窗口的 IPC 会话与能力检查。开发服务器热更新、自选基础解释器和额外动态库配置属于设计方向。应用作者可通过发行平台的原生包验证结果核对兼容性。
 
 ## 1. 目标与已确认的决策
 
@@ -46,6 +46,8 @@ Serpens JS SDK  ←─原生消息─→  来源校验、窗口会话、请求�
 | 构建工具 | 解析项目清单，生成前端产物，准备私有解释器和依赖，检查动态库，生成安装包及依赖清单。 |
 
 ## 3. 两套原生宿主
+
+两端从 `ProjectConfig` 读取窗口、虚拟主机、运行时和构建设置。应用、SDK 和隔离帧各用独立来源，适配器用同一组来源解析本地资源、约束导航和验证 IPC。完整字段与平台差异见[项目配置](configuration.md)。
 
 **Windows。** 在 UI 主线程初始化 COM STA，创建 Win32 顶层窗口并运行消息循环。通过官方 WebView2 Loader 异步创建 environment、controller 和 WebView。窗口尺寸、焦点和 DPI 变化交给 controller。用原生 web message 接口收发消息，关闭时注销回调并按逆序释放对象。建议用 ctypes 调用 Win32，用 Python 声明所需的最小 COM 接口或借助通用 COM 绑定。原型必须验证回调引用寿命、引用计数以及创建途中关闭窗口的情况。[WebView2 线程模型](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/threading-model) · [WebView2 消息接口](https://learn.microsoft.com/en-us/microsoft-edge/webview2/how-to/communicate-btwn-web-native)
 

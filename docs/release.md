@@ -19,19 +19,22 @@ uv venv --python /usr/bin/python3 --system-site-packages
 
 ## 用本地产物验证安装入口
 
-从 Serpens 源码仓库根目录构建框架 wheel、两个 npm tarball 和测试用 notes 插件 wheel。
+从 Serpens 源码仓库根目录构建框架 wheel、三个 npm tarball 和测试用 notes 插件 wheel。
 
 ```bash
 uv build --no-sources --wheel --out-dir .artifacts/distribution
 uv build --wheel --out-dir .artifacts/distribution examples/plugins/notes
+npm ci --prefix packages/api
+npm test --prefix packages/api
+npm pack ./packages/api --ignore-scripts --pack-destination .artifacts/distribution
 npm pack ./packages/cli --ignore-scripts --pack-destination .artifacts/distribution
 npm pack ./packages/create-serpens --ignore-scripts --pack-destination .artifacts/distribution
 ```
 
-在源码仓库外的测试目录中创建应用。把下列命令中的绝对路径替换成刚生成的文件。通过本地脚手架 tarball 执行创建命令，同时为生成项目指定同批次的 CLI tarball 和 Python wheel。Ubuntu 用户在 `src-serpens/` 首次同步前执行 `uv venv --python /usr/bin/python3 --system-site-packages`。将 `vue` 改为 `react` 可验证另一种官方 Vite 模板。
+在源码仓库外的测试目录中创建应用。把下列命令中的绝对路径替换成刚生成的文件。通过本地脚手架 tarball 执行创建命令，同时为生成项目指定同批次的 CLI、API tarball 和 Python wheel。Ubuntu 用户在 `src-serpens/` 首次同步前执行 `uv venv --python /usr/bin/python3 --system-site-packages`。将 `vue` 改为 `react` 可验证另一种官方 Vite 模板。
 
 ```bash
-npm exec --yes --package="/path/to/create-serpens-0.2.0.tgz" -- create-serpens my-app --template vue --npm-cli "/path/to/serpens-app-cli-0.2.0.tgz" --framework-wheel "/path/to/serpens_desktop-0.2.0-py3-none-any.whl"
+npm exec --yes --package="/path/to/create-serpens-0.3.0.tgz" -- create-serpens my-app --template vue --npm-cli "/path/to/serpens-app-cli-0.3.0.tgz" --npm-api "/path/to/serpens-app-api-0.3.0.tgz" --framework-wheel "/path/to/serpens_desktop-0.3.0-py3-none-any.whl"
 cd my-app
 npm install
 cd src-serpens

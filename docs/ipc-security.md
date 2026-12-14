@@ -2,6 +2,8 @@
 
 系统 WebView 承载页面，Python 宿主持有窗口和当前文档会话，负责命令分派、订阅和资源回收。窗口标签可跨重载复用，会话 ID 随文档更新。记录或追踪命令时使用 **会话 ID 与请求 ID 的组合**，两个窗口的首个请求都可能编号为 1。
 
+应用页面、SDK 和隔离帧的主机名可在 [`security.origins`](configuration.md) 中指定。框架用配置生成加载地址和消息目标，能力表仍以 `app` 标识已验证的应用文档。导入 `@serpens-app/api` 沿用页面已有的会话和权限。
+
 ## Brownfield
 
 1. 宿主确认受信任的顶层应用文档，建立会话并交付 bootstrap。SDK 发送 hello，收到 ready 后发送排队的请求。

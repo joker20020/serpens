@@ -44,6 +44,15 @@ permission = "serpens:path-resolve"
 allow = ["app-data", "downloads"]
 ```
 
+使用 npm 时，可以导入具体函数，也可以从 `@serpens-app/api` 导入 `path` 命名空间。
+
+```ts
+import { appDataDir, downloadDir } from "@serpens-app/api/path";
+
+const data = await appDataDir();
+const downloads = await downloadDir();
+```
+
 新生成的前端模板提供 `window.serpens.path`。现有应用运行新版 Python 框架后，也可通过原有 `invoke()` 调用同一命令。
 
 ```javascript

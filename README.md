@@ -35,6 +35,24 @@ npm run serpens dev
 
 Vue 和 React 的前端源码在 `src/`。Python 应用、权限、图标和启动页在 `src-serpens/`。默认启动页在桌面 IPC 握手完成后收起。将生成的 `uv.lock` 纳入版本控制，后续用 `uv sync --locked` 同步。新应用默认使用 Brownfield，也可在项目配置或 CLI 中选择 Isolation。[项目布局与命令](docs/development.md#推荐项目结构)
 
+## 从 TypeScript 调用 Python
+
+0.3.0 起，Vue 和 React 模板自带 `@serpens-app/api`。已有项目在前端根目录运行 `npm install @serpens-app/api`，即可使用带类型声明的命令、事件和目录接口。
+
+```ts
+import { invoke, isSerpens } from "@serpens-app/api/core";
+
+if (isSerpens()) {
+  const reply = await invoke<{ message: string }>("app.ping", {
+    scope: "desktop",
+    name: "Ada",
+  });
+  console.log(reply.message); // Hello, Ada!
+}
+```
+
+两种 IPC 模式共用相同的导入方式和窗口授权。[前端 API](packages/api/README.md) · [项目配置](docs/configuration.md)
+
 ## 安装插件
 
 同步项目的 uv 环境后，可以从包索引或本地 wheel 安装插件。Vue 或 React 项目从根目录运行 `npm run serpens -- plugin add <包名或路径>`。纯 Python 项目在 `src-serpens/` 中运行 `uv run --no-sync serpens plugin add <包名或路径>`。命令将插件纳入锁定依赖并写入 `serpens.toml`。窗口调用权限由 `capabilities.toml` 授予。[安装与授权](docs/plugins.md#通过-cli-安装)

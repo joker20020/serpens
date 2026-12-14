@@ -44,6 +44,24 @@ uv run --no-sync serpens dev
 
 Vue and React keep their Vite starter files in `src/`. The Python app, window configuration, capabilities, and desktop SDK live in `src-serpens/`. Edit `app.py` to register commands and `capabilities.toml` to authorize calls from the frontend. [Application layout and commands](docs/development.md)
 
+## Call Python from TypeScript
+
+The Vue and React starters include `@serpens-app/api` as of 0.3.0. In an existing frontend, run `npm install @serpens-app/api` to use typed commands, events and directory queries.
+
+```ts
+import { invoke, isSerpens } from "@serpens-app/api/core";
+
+if (isSerpens()) {
+  const reply = await invoke<{ message: string }>("app.ping", {
+    scope: "desktop",
+    name: "Ada",
+  });
+  console.log(reply.message); // Hello, Ada!
+}
+```
+
+Brownfield and Isolation use the same imports and enforce the window's existing capabilities. [Frontend API](packages/api/README.md) · [Project settings](docs/configuration.md)
+
 ## Build an application
 
 Run `npm run serpens build` from a Vue or React project root. For the HTML starter, run `uv run --no-sync serpens build` from `src-serpens/`. Use NSIS on Windows and `dpkg-deb` on Ubuntu. The Windows wizard lets users choose desktop and Start menu shortcuts and launch the app after setup. [Build and installation guide](docs/release.md)

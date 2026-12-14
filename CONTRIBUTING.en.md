@@ -36,6 +36,7 @@ Run `uv sync --locked` from the repository root on either platform.
 | --- | --- |
 | [`src/serpens/`](src/serpens/) | Python framework, native hosts, IPC, permissions, and packaging |
 | [`scaffold.py`](src/serpens/scaffold.py) and [`templates/`](src/serpens/templates/) | Scaffolding logic and Vue, React, and HTML starters |
+| [`packages/api/`](packages/api/) | TypeScript frontend API, declarations and tests |
 | [`packages/cli/`](packages/cli/) and [`packages/create-serpens/`](packages/create-serpens/) | npm CLI and project generator |
 | [`plugins/updater/`](plugins/updater/) and [`examples/`](examples/) | Updater and example applications |
 | [`tests/contracts/`](tests/contracts/) and [`tests/e2e/`](tests/e2e/) | Contract tests and native desktop tests |
@@ -46,6 +47,8 @@ Run these commands from the repository root for the components you change.
 
 ```bash
 uv run --locked python -m pytest tests/contracts
+npm ci --prefix packages/api
+npm test --prefix packages/api
 npm test --prefix packages/cli
 npm test --prefix packages/create-serpens
 ```

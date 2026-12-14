@@ -32,7 +32,13 @@ public_key = "替换为 keygen 输出的 Base64 公钥"
 channel = "stable"
 interval_seconds = 3600
 auto_download = false
+request_timeout_seconds = 10
+manifest_timeout_seconds = 30
+download_timeout_seconds = 1200
+package_check_timeout_seconds = 10
 ```
+
+最后四项为可选的超时秒数，依次用于网络操作、读取清单、下载安装包和 Ubuntu 的 Debian 包身份检查。每项接受 1 至 86400 的整数。等待旧应用退出的时间由 [serpens.toml](configuration.md) 中的 `build.update_exit_timeout_ms` 控制。
 
 后台轮询由 Python 启动。通过窗口能力表分别授予状态查询和主动检查、下载、安装权限。下面的规则仅授予 `main` 窗口操作 `stable` 通道。
 

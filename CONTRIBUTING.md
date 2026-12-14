@@ -45,6 +45,7 @@ uv sync --locked
 | --- | --- |
 | [`src/serpens/`](src/serpens/) | Python 框架、原生窗口宿主、IPC、权限、插件和应用打包 |
 | [`src/serpens/scaffold.py`](src/serpens/scaffold.py) 与 [`src/serpens/templates/`](src/serpens/templates/) | 项目生成规则与 Vue、React、纯 HTML 模板 |
+| [`packages/api/`](packages/api/) | TypeScript 前端 API、类型声明与测试 |
 | [`packages/cli/`](packages/cli/) 与 [`packages/create-serpens/`](packages/create-serpens/) | npm CLI 与项目创建入口 |
 | [`plugins/updater/`](plugins/updater/) 与 [`examples/`](examples/) | 独立更新插件与示例应用 |
 | [`tests/contracts/`](tests/contracts/) 与 [`tests/e2e/`](tests/e2e/) | 契约测试与原生桌面端到端测试 |
@@ -55,6 +56,8 @@ uv sync --locked
 
 ```bash
 uv run --locked python -m pytest tests/contracts
+npm ci --prefix packages/api
+npm test --prefix packages/api
 npm test --prefix packages/cli
 npm test --prefix packages/create-serpens
 ```

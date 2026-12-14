@@ -49,6 +49,24 @@ npm run serpens build
 
 这三条命令分别检查环境与权限、以 Isolation 模式启动、生成应用安装包。默认使用 Brownfield。打包前按平台安装 NSIS 或 `dpkg-deb`。[构建说明](release.md#构建前准备)
 
+## 在 TypeScript 中调用桌面命令
+
+0.3.0 的 Vue 和 React 模板已声明 `@serpens-app/api`。已有 Serpens 项目可以在前端根目录执行 `npm install @serpens-app/api`。将下面的代码放在 `src/main.ts` 或 `src/main.tsx` 的模块顶层，再执行 `npm run serpens dev`。
+
+```ts
+import { invoke, isSerpens } from "@serpens-app/api/core";
+
+if (isSerpens()) {
+  const reply = await invoke<{ message: string }>("app.ping", {
+    scope: "desktop",
+    name: "Ada",
+  });
+  console.log(reply.message); // Hello, Ada!
+}
+```
+
+普通浏览器或服务端渲染环境中，`isSerpens()` 返回 `false`。直接调用桌面接口会得到 `SERPENS_UNAVAILABLE`。泛型描述期望返回值，后端仍会验证参数和权限。见[目录接口](paths.md)、[事件订阅](../packages/api/README.md)和[运行时配置](configuration.md)。
+
 ## 创建纯 Python 和 HTML 应用
 
 从 PyPI 将 `serpens-desktop` 安装到独立的工具环境。若终端找不到 `serpens`，运行 `uv tool update-shell` 后重开终端。在已有的独立 Python 环境中，也可用 `python -m pip install serpens-desktop` 安装同一个发行包。

@@ -44,8 +44,8 @@ npx serpens dev
 Python 发行包名为 `serpens-desktop`，代码仍通过 `import serpens` 导入框架。包发布后用 `python -m pip install serpens-desktop` 安装。使用本地 wheel 时，在有 pip 的 Python 环境中执行下列命令，并替换 wheel 路径。用于执行脚手架的环境与生成应用的 uv 项目环境各自独立。
 
 ```text
-python -m pip install "/path/to/serpens_desktop-0.2.0-py3-none-any.whl"
-serpens init my-app --template vanilla --framework-wheel "/path/to/serpens_desktop-0.2.0-py3-none-any.whl"
+python -m pip install "/path/to/serpens_desktop-0.3.0-py3-none-any.whl"
+serpens init my-app --template vanilla --framework-wheel "/path/to/serpens_desktop-0.3.0-py3-none-any.whl"
 cd my-app/src-serpens
 uv sync
 uv run --no-sync python -m serpens dev
@@ -83,6 +83,8 @@ my-app/
 提交项目的依赖清单和锁文件。后续用 `uv sync --locked` 同步，并在各开发机通过 uv 重建本地 `.venv`。应用增大时，可在 `src-serpens/` 下增加 `commands/`、`services/` 和 `tests/`。启用更新插件时，将 `updater.toml` 放在 `src-serpens/`。[自动更新配置](updater.md)
 
 ## 项目环境与入口
+
+窗口尺寸、应用与隔离页来源、IPC 超时、队列容量、安装包元数据及输出目录的完整说明见[项目配置](configuration.md)。
 
 npm CLI 直接运行已经同步好的 `src-serpens/.venv` 解释器，并要求项目已有 `uv.lock`。Python CLI 从 `--project` 向上查找最近的 `pyproject.toml`，选用该目录下的 `.venv`。用 `uv add` 声明依赖，用 `uv sync --locked` 复原已锁定的环境。IDE 调试时选择 Windows 的 `src-serpens/.venv/Scripts/python.exe` 或 Ubuntu 的 `src-serpens/.venv/bin/python`，模块填 `serpens`，参数填 `dev`，工作目录选 `src-serpens/`。
 
@@ -139,13 +141,19 @@ Windows 使用系统窗口的最小化按钮。Ubuntu 的 Wayland 与 X11 使用
 
 默认生成的 Python 工厂注册 `app.ping`，能力文件授予 `main` 窗口调用 `desktop` 作用域的权限。在桌面窗口的页面中调用如下方法，可收到 Python 返回的问候信息。[模板工厂](../src/serpens/templates/desktop/app.py)
 
-```javascript
-const result = await window.serpens.invoke("app.ping", {
+Vue 和 React 模板使用 `@serpens-app/api`，在桌面环境中可直接导入。下例可放在前端入口模块的顶层。
+
+```ts
+import { invoke } from "@serpens-app/api/core";
+
+const result = await invoke<{ message: string }>("app.ping", {
   scope: "desktop",
   name: "Serpens",
 });
 console.log(result.message); // Hello, Serpens!
 ```
+
+纯 HTML 模板可直接使用 `window.serpens.invoke` 和 `window.serpens.listen`。TypeScript 可从 `@serpens-app/api/event` 导入 `listen`，使用 `const stop = await listen(topic, filter, handler)` 订阅，再用 `await stop()` 取消订阅。完整示例见[前端 API](../packages/api/README.md)。
 
 两种 IPC 模式共用这一接口。页面可以并发等待命令，传入 `{ signal: controller.signal }` 可以取消等待。事件订阅使用 `window.serpens.listen`，还需要独立的事件权限。[IPC 与权限](ipc-security.md) · [桥实现示例](../examples/notes/sdk/bridge.js)
 
