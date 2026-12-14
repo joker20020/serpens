@@ -16,7 +16,7 @@ Serpens 让开发者用 Web 技术编写界面，用 Python 编写后端，并�
 
 | 讨论过的路线 | 取舍与决定 |
 | --- | --- |
-| 框架直接接入系统 WebView | 已选。Serpens 掌握窗口、导航和消息行为，同时承担两套适配器的测试成本。 |
+| 框架直接接入系统 WebView | 已选。Serpens 掌握窗口、导航和消息行为，需要分别测试各桌面适配器。 |
 | WebView 到核心的 IPC | 首版支持 Brownfield 和 Isolation，模板默认 Brownfield。开发者按应用切换，业务命令、插件 API 和能力文件在两种模式间共用。 |
 | 通过 pywebview 接入同一组引擎 | 可减少宿主开发量，用户已明确要求由框架自行实现这一层。 |
 | 随包分发 Qt WebEngine | 可统一引擎版本，会增加安装包内容和引擎维护责任。用户选择系统 WebView。 |
@@ -45,13 +45,17 @@ Serpens JS SDK  ←─原生消息─→  来源校验、窗口会话、请求�
 | JS SDK | 提供 invoke、listen 和取消接口。处理握手、请求关联、超时、错误及取消订阅，隐藏平台差异。 |
 | 构建工具 | 解析项目清单，生成前端产物，准备私有解释器和依赖，检查动态库，生成安装包及依赖清单。 |
 
-## 3. 两套原生宿主
+## 3. 桌面原生宿主
 
 两端从 `ProjectConfig` 读取窗口、虚拟主机、运行时和构建设置。应用、SDK 和隔离帧各用独立来源，适配器用同一组来源解析本地资源、约束导航和验证 IPC。完整字段与平台差异见[项目配置](configuration.md)。
 
 **Windows。** 在 UI 主线程初始化 COM STA，创建 Win32 顶层窗口并运行消息循环。通过官方 WebView2 Loader 异步创建 environment、controller 和 WebView。窗口尺寸、焦点和 DPI 变化交给 controller。用原生 web message 接口收发消息，关闭时注销回调并按逆序释放对象。建议用 ctypes 调用 Win32，用 Python 声明所需的最小 COM 接口或借助通用 COM 绑定。原型必须验证回调引用寿命、引用计数以及创建途中关闭窗口的情况。[WebView2 线程模型](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/threading-model) · [WebView2 消息接口](https://learn.microsoft.com/en-us/microsoft-edge/webview2/how-to/communicate-btwn-web-native)
 
 **Linux。** 通过与私有解释器 ABI 匹配的 PyGObject 访问 GTK 4 和 WebKitGTK 6.0 API。由 GTK 主循环管理窗口，把 WebView 装入窗口，用 UserContentManager 注册消息处理器。完成结果通过主循环投递给相应窗口。打包时一并验证 GI 类型描述文件、共享库、WebKit 辅助进程和图形会话。[PyGObject 接口](https://pygobject.gnome.org/guide/api/api.html)
+
+**macOS 实验宿主。** 开发版通过 PyObjC 接入 AppKit 与 WKWebView，复用 [WebKit 资源校验、文档握手和消息队列](../src/serpens/host/webkit.py)。主机使用独立脚本世界，桌面开发入口使用临时网站数据存储。现阶段未交付 macOS 应用包、签名及公证。平台验收见 [macOS 工作流](../.github/workflows/macos-acceptance.yml)。
+
+**窗口与托盘。** 自定义菜单是独立的隐藏窗口。原生托盘只向配置中指定的窗口发起显示操作，前端恢复主窗口和退出还要经过单独的动作授权。见[交互与配置](windows-and-tray.md)和[逐项能力核对](tauri-parity.md)。
 
 **共同接口。** 每个适配器实现启动、建窗、投递 UI 操作、装载应用资源、收发消息、拦截导航和关闭。生产资源在 Windows 使用虚拟主机映射，在 Linux 使用已注册的应用 URI scheme。适配器提供当前窗口和已提交文档的可信标识。桥接仅对本地应用的顶层文档开放，外链交给系统浏览器。首个原型需在两个引擎验证来源和主框架限制，并验证 ES 模块、资源 MIME、相对路径和样式加载。
 

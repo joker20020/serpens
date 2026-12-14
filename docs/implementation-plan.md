@@ -24,6 +24,19 @@
 
 各环境的执行命令和证据见[发行与验收](release.md)。
 
+## 后续桌面能力
+
+开发版扩展到 macOS 桌面，移动端暂缓。按[Tauri 2 桌面能力对照](tauri-parity.md)逐项记录缺口与验收条件，使用[自定义托盘窗口](windows-and-tray.md)检验标题栏、菜单、生命周期和跨窗口权限。
+
+| 领域 | 下一步验收依据 |
+| --- | --- |
+| 窗口 | 对照[接口清单](tauri-api-index.md)补齐尺寸与显示器接口。验证多显示器、不同缩放、工作区边界和平台不支持时的明确反馈 |
+| 菜单 | 为应用菜单和托盘提供统一菜单项模型。验证禁用、快捷键、动态修改和窗口关闭时的清理 |
+| 事件 | 先验证一次性订阅的重入与清理，再验证按标签发送、发送和接收的独立授权及已销毁窗口的行为 |
+| 系统集成 | 对话框、剪贴板和通知需验证系统取消、权限拒绝和宿主关闭时撤销未完成的请求 |
+| 插件 | 对照官方插件逐项记录平台声明、作用域、运行时资源清理与打包后验收结果 |
+| 打包 | 在 macOS 分别验收开发宿主、可离线启动的 .app、DMG、签名及公证。Windows 和 Ubuntu 保持安装升级与卸载回归 |
+
 ## 范围与依赖
 
 - 首版为 Windows 11 x64、Ubuntu 24.04 x86_64。Ubuntu 分别使用原生 Wayland 与 X11 桌面会话，记录 GTK 实际显示后端。
@@ -35,7 +48,7 @@
 
 | 仓库位置 | 所属工作 |
 | --- | --- |
-| `src/serpens/host/windows.py`、`src/serpens/host/linux.py` | 原生窗口、来源和导航观察、会话收发、隔离帧引导。 |
+| `src/serpens/host/` 中的 `windows.py`、`linux.py`、`macos.py` 及共享的 `webkit.py` | 原生窗口、来源和导航观察、会话收发、隔离帧引导。 |
 | `src/serpens/ipc/protocol.py`、`authority.py`、`isolation.py`（同目录） | 消息模式、能力编译与裁决、认证信封。宿主调用 `dispatch(peer, message)`，其中 peer 由宿主生成。 |
 | `examples/notes/sdk/bridge.js`、`examples/notes/frame/frame.js` | invoke、listen、取消与握手；独立构建的隔离策略。 |
 | `examples/notes/`、`tests/e2e/`、`tests/contracts/` | 双窗口示例、真实宿主测试和可独立运行的协议／权限测试。 |

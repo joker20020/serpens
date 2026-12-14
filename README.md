@@ -53,6 +53,10 @@ if (isSerpens()) {
 
 两种 IPC 模式共用相同的导入方式和窗口授权。[前端 API](packages/api/README.md) · [项目配置](docs/configuration.md)
 
+## 开发版窗口和托盘
+
+`main` 的 0.4.0 开发版增加了自绘标题栏、按动作授权的窗口控制和[自定义托盘菜单示例](examples/tray-menu/)。0.3.0 可使用原生托盘菜单。macOS 开发宿主处于实验阶段，当前分发目标仍是 Windows 与 Ubuntu。参阅[窗口和托盘](docs/windows-and-tray.md)及 [Tauri 2 桌面功能逐项对照](docs/tauri-parity.md)和[前端 API 清单](docs/tauri-api-index.md)。
+
 ## 安装插件
 
 同步项目的 uv 环境后，可以从包索引或本地 wheel 安装插件。Vue 或 React 项目从根目录运行 `npm run serpens -- plugin add <包名或路径>`。纯 Python 项目在 `src-serpens/` 中运行 `uv run --no-sync serpens plugin add <包名或路径>`。命令将插件纳入锁定依赖并写入 `serpens.toml`。窗口调用权限由 `capabilities.toml` 授予。[安装与授权](docs/plugins.md#通过-cli-安装)

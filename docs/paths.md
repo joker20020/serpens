@@ -15,6 +15,8 @@ Serpens 为 Windows 11 和 Ubuntu 24.04 提供应用数据、配置、缓存、�
 
 Windows 通过 Known Folders 识别 OneDrive 等重定向路径。Ubuntu 从 `$XDG_CONFIG_HOME/user-dirs.dirs` 读取个人目录配置，默认在 `~/.config` 下查找。若配置用 `$HOME` 指向主目录来关闭某个个人目录，Python 调用会抛出 `FileNotFoundError`，前端收到 `null`。开发与安装后使用同一应用 ID 时，应用目录映射相同。WebView 的用户数据目录由宿主独立管理。[Windows Known Folders](https://learn.microsoft.com/windows/win32/shell/known-folders) · [XDG Base Directory](https://specifications.freedesktop.org/basedir/) · [XDG 用户目录](https://wiki.freedesktop.org/Software/xdg-user-dirs/)
 
+开发版另在 macOS 上通过 Foundation 解析目录。应用数据和配置使用 Application Support，缓存使用 Caches，均按应用 ID 分目录。视频目录对应 Movies。macOS 集成状态见[平台对照](tauri-parity.md)。
+
 ## Python 后端
 
 使用 `AppPaths` 可直接获得 `pathlib.Path`。应用加载后，`app.paths` 会使用配置中的 `app.id`，可在命令处理函数里直接调用。独立脚本、插件或需要在应用工厂内使用目录时，可以显式传入同一个应用 ID。

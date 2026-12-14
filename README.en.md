@@ -62,6 +62,10 @@ if (isSerpens()) {
 
 Brownfield and Isolation use the same imports and enforce the window's existing capabilities. [Frontend API](packages/api/README.md) · [Project settings](docs/configuration.md)
 
+## Window and tray development preview
+
+The 0.4.0 development tree adds frameless windows, scoped window controls, custom tray actions and a [separate tray menu WebView](examples/tray-menu/). The public 0.3.0 packages provide the native Open and Exit menu. The AppKit host is experimental. Packaging currently targets Windows and Ubuntu. [Window controls](docs/windows-and-tray.md) · [Tauri 2 desktop coverage](docs/tauri-parity.md) · [API checklist](docs/tauri-api-index.md)
+
 ## Build an application
 
 Run `npm run serpens build` from a Vue or React project root. For the HTML starter, run `uv run --no-sync serpens build` from `src-serpens/`. Use NSIS on Windows and `dpkg-deb` on Ubuntu. The Windows wizard lets users choose desktop and Start menu shortcuts and launch the app after setup. [Build and installation guide](docs/release.md)

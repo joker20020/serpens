@@ -30,6 +30,8 @@ notes = "serpens_notes.plugin:create_plugin"
 
 完整字段、权限组与包布局见[插件描述](../examples/plugins/notes/src/serpens_notes/serpens-plugin.toml)和[发行项目配置](../examples/plugins/notes/pyproject.toml)。
 
+开发版插件清单中的 `platforms` 支持 `windows`、`linux` 和 `macos`。每个插件应只声明经过验证的平台。应用的 `capabilities.toml` 还需单独为对应的平台、来源、窗口和作用域授权。当前随仓库提供的更新插件仅面向 Windows 和 Ubuntu。
+
 ## 加载和清理
 
 工厂返回实现 `setup(ctx)` 的对象。在 setup 中用 `ctx.bind("notes.read", handler)` 绑定已声明的命令，用 `ctx.state` 保存本实例状态，用 `ctx.on_close(callback)` 登记清理。事件会根据描述注册。资源应在创建后立即登记清理，这样后续插件初始化失败时也能回收。框架按依赖顺序激活，全部成功后发布注册表，退出或回滚时逆序清理。[可运行的插件](../examples/plugins/notes/src/serpens_notes/plugin.py)

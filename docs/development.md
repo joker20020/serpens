@@ -4,6 +4,32 @@ Serpens 提供 Vue、React 和静态 HTML 模板。脚手架生成项目文件�
 
 从 npm 或 PyPI 安装成品后，可按 Quickstart 创建项目、编辑前后端并构建桌面安装包。[使用分发版开发应用](quickstart.md)
 
+## 开发版的一次性事件
+
+使用 `@serpens-app/api/event` 的 `once` 可在收到第一条匹配事件后自动取消订阅。过滤条件与 `listen` 相同，仍需注册主题并授予订阅权限。以下示例适用于已启用 notes 插件的应用。
+
+```ts
+import { once } from "@serpens-app/api/event";
+
+const cancel = await once<{ collection: string }>(
+  "notes.changed", { collection: "personal" },
+  ({ collection }) => console.log(collection),
+);
+```
+
+组件提前卸载时调用 `await cancel()`。处理函数尚未返回时，后续事件也不会重复触发它。当前缺少向其他窗口发送事件的 `emitTo` 接口。详见[事件对照](tauri-parity.md#3-事件ipc-与生命周期)。
+
+## macOS 实验宿主
+
+使用 0.4.0 的[本地 wheel 和 npm 包](release.md#用本地产物验证安装入口)，在图形桌面会话中开发。用 `uv sync --python 3.12` 安装 PyObjC 与 WebKit 绑定。已有应用还需检查插件声明和授权平台列表中的 `macos`。开发入口使用 AppKit 和系统 WKWebView。当前 `build` 会明确报错，尚不支持生成 .app、DMG 或签名发行。
+
+在框架源码目录可用以下命令复现[原生回归](../tests/macos/test_host.py)。
+
+```bash
+uv sync --locked --python 3.12
+.venv/bin/python -m pytest tests/macos -vv
+```
+
 ## 选择模板
 
 | 参数 | 前端 | 开发入口 |
@@ -16,7 +42,7 @@ Vue 和 React 保留默认模板的页面、样式和组件。桌面 CLI 在启�
 
 ## 通过 npm 创建
 
-下列公共注册表命令适用于相应包名发布后。Ubuntu 用户先在 `src-serpens/` 执行 `uv venv --python /usr/bin/python3 --system-site-packages`，再执行首次 `uv sync`。包发布前可使用本地产物完成同样的流程。[本地产物验收](release.md#用本地产物验证安装入口)
+下列公共注册表命令可安装已发布的 0.3.0。Ubuntu 用户先在 `src-serpens/` 执行 `uv venv --python /usr/bin/python3 --system-site-packages`，再执行首次 `uv sync`。如需 0.4.0 开发版窗口、托盘及事件接口，请用同一批本地产物完成以下流程。[本地产物验收](release.md#用本地产物验证安装入口)
 
 ```bash
 npm create serpens@latest my-app -- --template react
@@ -41,11 +67,11 @@ npx serpens dev
 
 ## 通过 pip 安装
 
-Python 发行包名为 `serpens-desktop`，代码仍通过 `import serpens` 导入框架。包发布后用 `python -m pip install serpens-desktop` 安装。使用本地 wheel 时，在有 pip 的 Python 环境中执行下列命令，并替换 wheel 路径。用于执行脚手架的环境与生成应用的 uv 项目环境各自独立。
+Python 发行包名为 `serpens-desktop`，代码仍通过 `import serpens` 导入框架。使用公开发行版时用 `python -m pip install serpens-desktop` 安装。使用本地 wheel 时，在有 pip 的 Python 环境中执行下列命令，并替换 wheel 路径。用于执行脚手架的环境与生成应用的 uv 项目环境各自独立。
 
 ```text
-python -m pip install "/path/to/serpens_desktop-0.3.0-py3-none-any.whl"
-serpens init my-app --template vanilla --framework-wheel "/path/to/serpens_desktop-0.3.0-py3-none-any.whl"
+python -m pip install "/path/to/serpens_desktop-0.4.0-py3-none-any.whl"
+serpens init my-app --template vanilla --framework-wheel "/path/to/serpens_desktop-0.4.0-py3-none-any.whl"
 cd my-app/src-serpens
 uv sync
 uv run --no-sync python -m serpens dev
@@ -86,7 +112,7 @@ my-app/
 
 窗口尺寸、应用与隔离页来源、IPC 超时、队列容量、安装包元数据及输出目录的完整说明见[项目配置](configuration.md)。
 
-npm CLI 直接运行已经同步好的 `src-serpens/.venv` 解释器，并要求项目已有 `uv.lock`。Python CLI 从 `--project` 向上查找最近的 `pyproject.toml`，选用该目录下的 `.venv`。用 `uv add` 声明依赖，用 `uv sync --locked` 复原已锁定的环境。IDE 调试时选择 Windows 的 `src-serpens/.venv/Scripts/python.exe` 或 Ubuntu 的 `src-serpens/.venv/bin/python`，模块填 `serpens`，参数填 `dev`，工作目录选 `src-serpens/`。
+npm CLI 直接运行已经同步好的 `src-serpens/.venv` 解释器，并要求项目已有 `uv.lock`。Python CLI 从 `--project` 向上查找最近的 `pyproject.toml`，选用该目录下的 `.venv`。用 `uv add` 声明依赖，用 `uv sync --locked` 复原已锁定的环境。IDE 调试时选择 Windows 的 `src-serpens/.venv/Scripts/python.exe` 或 Ubuntu、macOS 的 `src-serpens/.venv/bin/python`，模块填 `serpens`，参数填 `dev`，工作目录选 `src-serpens/`。
 
 | 配置项 | 用途 |
 | --- | --- |
@@ -95,6 +121,7 @@ npm CLI 直接运行已经同步好的 `src-serpens/.venv` 解释器，并要求
 | `app.windows` | 唯一的窗口标签列表，用于创建窗口、匹配能力 |
 | `app.title` | 可选的初始原生窗口标题，也用于安装程序或桌面入口的显示名称 |
 | `app.minimize_to_tray` | 默认为 `false`。启用后，第一个配置窗口可以最小化到系统托盘 |
+| `app.decorations`、`app.tray` | 开发版的原生装饰开关、菜单文字与独立托盘窗口，见[窗口配置](windows-and-tray.md) |
 | `app.icon.windows`、`app.icon.linux` | 可选的应用图标。Windows 使用 ICO，Linux 使用 PNG，路径相对于 `serpens.toml` 所在目录 |
 | `app.verify` | 可选自检函数，接收已启动的宿主，返回可序列化的检查结果 |
 | `security.capabilities` | 相对于 Python 项目目录的权限文件，默认 `capabilities.toml` |
@@ -136,6 +163,8 @@ minimize_to_tray = true
 Windows 使用系统窗口的最小化按钮。Ubuntu 的 Wayland 与 X11 使用 Serpens 提供的标题栏最小化按钮。Ubuntu 需要桌面提供兼容 StatusNotifierItem 的托盘，菜单由支持 DBusMenu 的桌面显示，例如启用了 AppIndicator 扩展的 GNOME 或 KDE Plasma。托盘不可用时，窗口正常最小化。
 
 托盘菜单的 **Open** 恢复原窗口和 WebView 会话，**Exit** 使用应用的正常退出流程。窗口关闭按钮仍关闭窗口。配置在 Brownfield 和 Isolation 中均生效，无需添加 IPC 权限。
+
+开发版可配置 `app.decorations = false` 隐藏系统标题栏，并注册 Python 托盘菜单或使用独立的 WebView 菜单。详见[窗口控制与权限](windows-and-tray.md)和[完整示例](../examples/tray-menu/)。
 
 ## 从页面调用命令
 
