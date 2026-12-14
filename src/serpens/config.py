@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import tomllib
 
+from serpens.installer import License, WindowsInstaller
 from serpens.origins import DEFAULT_ORIGINS, WebOrigins
 
 
@@ -98,11 +99,21 @@ class BuildSettings:
     maintainer: str = "Serpens"
     description: str | None = None
     category: str = "Utility"
+    installer: WindowsInstaller = field(default_factory=WindowsInstaller)
+    license: License | None = None
 
     @classmethod
-    def load(cls, table):
-        if not isinstance(table, dict) or table.keys() - {item.name for item in fields(cls)}:
+    def load(cls, table, root=None):
+        if (not isinstance(table, dict) or "installer" in table
+                or table.keys() - {item.name for item in fields(cls)} - {"windows"}):
             raise ValueError("Invalid build setting")
+        table = dict(table)
+        windows = table.pop("windows", {})
+        if not isinstance(windows, dict) or windows.keys() - {"installer"}:
+            raise ValueError("Invalid build.windows setting")
+        table["installer"] = WindowsInstaller.load(windows.get("installer", {}))
+        if "license" in table:
+            table["license"] = License.load(table["license"], root)
         for key in ("frontend_dist", "output_dir"):
             value = table.get(key, getattr(cls, key))
             if (not isinstance(value, str) or not value.strip() or Path(value).anchor
@@ -176,7 +187,7 @@ class ProjectConfig:
         return self.platform_identifier or self.package_id
 
     def installation(self, format: str) -> dict[str, str]:
-        scope = {"installer": "currentUser", "deb": "perMachine", "bundle": "portable"}[format]
+        scope = {"installer": self.build.installer.install_mode, "deb": "perMachine", "bundle": "portable"}[format]
         return {"identifier": self.identifier, "format": format, "scope": scope}
 
     def frontend_settings(self) -> dict[str, str]:
@@ -306,6 +317,6 @@ class ProjectConfig:
             startup_timeout_ms=_positive_int(app, "startup_timeout_ms", DEFAULT_STARTUP_TIMEOUT_MS),
             origins=WebOrigins.load(security.get("origins", {})),
             runtime=RuntimeSettings.load(data.get("runtime", {})),
-            build=BuildSettings.load(data.get("build", {})),
+            build=BuildSettings.load(data.get("build", {}), root),
             webview2=WebView2Settings.load(data.get("webview2", {})),
         )

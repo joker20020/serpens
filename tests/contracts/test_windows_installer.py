@@ -26,7 +26,7 @@ def test_unbranded_windows_installer_clears_old_display_icon(tmp_path):
     script = _script(tmp_path / "bundle", tmp_path / "setup.exe", "tagfile", "0.3.0", "payload-test")
     assert '!define MUI_ICON' not in script and '!define MUI_UNICON' not in script
     assert 'Name "tagfile 0.3.0"' in script
-    assert 'DeleteRegValue HKCU ' in script and '"DisplayIcon"' in script
+    assert 'DeleteRegValue SHCTX ' in script and '"DisplayIcon"' in script
 
 
 def test_windows_installer_ensures_runtime_before_publishing_and_on_repair(tmp_path):
@@ -53,8 +53,8 @@ def test_windows_installer_exposes_optional_shortcuts_and_finish_launch(tmp_path
     assert '!include "MUI2.nsh"' in script
     assert '!insertmacro MUI_PAGE_FINISH' in script
     assert '!define MUI_FINISHPAGE_RUN_FUNCTION LaunchApp' in script
-    assert 'Section "Start menu shortcut"' in script
-    assert 'Section /o "Desktop shortcut"' in script
+    assert 'Section "$(Sp_start)"' in script
+    assert 'Section /o "$(Sp_desktop)"' in script
     for folder in ("$SMPROGRAMS", "$DESKTOP"):
         assert f'Delete "{folder}\\demo.lnk"' in script
 
