@@ -2,6 +2,8 @@
 
 配合[桌面能力对照](tauri-parity.md)阅读。核对基准为 [@tauri-apps/api 2.13.0](https://www.npmjs.com/package/@tauri-apps/api/v/2.13.0) 的 TypeScript 声明与 [Serpens 0.4.0 开发版](../packages/api/src/)。这里只核对面向应用作者的前端操作。平台实测范围、Python 能力、官方插件与安装包格式见主表。
 
+[实施计划](desktop-parity-plan.md)按模块分配任务。阶段 13 负责 core、event 和 mocks，阶段 14 负责 dpi、window、webview 和 webviewWindow，阶段 15 负责 app、image、menu、path 和 tray。内置事件由阶段 13–14 联合验收。
+
 ## 统计方法
 
 从 npm tarball 的 12 个入口模块及 menu 子模块提取函数、类构造器、方法和访问器名称。按声明位置计数，重载和同名读写访问器合并。继承或转导出的成员只在原声明处列出。忽略私有、受保护、标记 `@ignore` 的成员以及非公开的菜单辅助函数。普通属性、类型、枚举值和配置项不计入总数。枚举事件另列。

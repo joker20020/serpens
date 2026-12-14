@@ -76,6 +76,7 @@ Use the local artifact workflow to test a development build of the framework. [B
 
 | Topic | Guide |
 | --- | --- |
+| Desktop roadmap | [Global shortcuts, notifications, installers and desktop feature coverage](docs/desktop-parity-plan.md) |
 | Application development | [Templates, configuration, commands and events](docs/development.md) |
 | IPC and capabilities | [Brownfield, Isolation and permissions](docs/ipc-security.md) |
 | Desktop paths | [Windows and Ubuntu directory APIs](docs/paths.md) |

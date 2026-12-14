@@ -71,6 +71,7 @@ if (isSerpens()) {
 | --- | --- |
 | [分发版 Quickstart](docs/quickstart.md) | 安装已发布的包、创建项目、开发和打包 |
 | [应用开发](docs/development.md) | 模板、目录、CLI、命令和事件 |
+| [桌面能力补齐计划](docs/desktop-parity-plan.md) | 全局快捷键、通知、安装器及其余桌面能力的实施顺序和验收标准 |
 | [架构设计](docs/architecture.md) | 进程模型、平台适配与发布路径 |
 | [IPC 与权限](docs/ipc-security.md) | Brownfield、Isolation 和能力控制 |
 | [跨平台应用目录](docs/paths.md) | Python 目录查询、前端 Path API 和按目录授权 |
