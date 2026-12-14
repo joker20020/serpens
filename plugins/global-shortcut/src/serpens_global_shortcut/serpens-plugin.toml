@@ -1,7 +1,7 @@
 id = "shortcuts"
 plugin_api = 1
 command_api = 1
-platforms = ["windows"]
+platforms = ["windows", "linux", "macos"]
 
 [commands."shortcuts.register"]
 input = { type = "object", properties = { actions = { type = "array" } }, required = ["actions"], additionalProperties = false }

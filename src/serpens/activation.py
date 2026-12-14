@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from pathlib import Path, PureWindowsPath
 import hashlib
+import json
 import logging
 import os
 import re
@@ -143,7 +144,19 @@ def parse_open(config, args):
     return [_match(config, args[0], value) for value in args[1:]]
 
 
+def _lock(stream, acquire):
+    if os.name == "nt":
+        import msvcrt
+        msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK if acquire else msvcrt.LK_UNLCK, 1)
+    else:
+        import fcntl
+        fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB if acquire else fcntl.LOCK_UN)
+
+
 def _session_id():
+    if os.name != "nt":
+        values = (os.getuid(), os.getenv("XDG_SESSION_ID"), os.getenv("WAYLAND_DISPLAY"), os.getenv("DISPLAY"))
+        return hashlib.sha256(repr(values).encode()).hexdigest()[:24]
     import ctypes as c
 
     session = c.c_uint()
@@ -175,12 +188,11 @@ class Inbox:
             with self.db:
                 self.db.execute("BEGIN IMMEDIATE")
                 if directory is not None:
-                    import msvcrt
                     self.lock = (directory / (key + ".lock")).open("a+b")
                     self.lock.seek(0)
                     try:
-                        msvcrt.locking(self.lock.fileno(), msvcrt.LK_NBLCK, 1)
-                    except PermissionError:
+                        _lock(self.lock, True)
+                    except (PermissionError, BlockingIOError):
                         self.primary = False
                 if self.primary:
                     self.db.execute("CREATE TABLE IF NOT EXISTS queue "
@@ -212,13 +224,12 @@ class Inbox:
             self.db.execute("BEGIN IMMEDIATE")
             if not self.primary:
                 # Do not report success if the first process exited during the handoff.
-                import msvcrt
                 try:
-                    msvcrt.locking(self.lock.fileno(), msvcrt.LK_NBLCK, 1)
-                except PermissionError:
+                    _lock(self.lock, True)
+                except (PermissionError, BlockingIOError):
                     pass
                 else:
-                    msvcrt.locking(self.lock.fileno(), msvcrt.LK_UNLCK, 1)
+                    _lock(self.lock, False)
                     return False
             self.db.execute("DELETE FROM queue WHERE expires<=?", (now,))
             known = {key for key, in self.db.execute("SELECT id FROM queue")}
@@ -293,7 +304,7 @@ class Inbox:
                     self.ack(key)
                     continue
             else:
-                topic = "serpens.activation." + item["kind"]
+                topic = "cli.arguments" if item["kind"] == "arguments" else "serpens.activation." + item["kind"]
                 payload = item
             if notification and callback is not None:
                 # The trusted application decides which window, if any, to restore.
@@ -307,13 +318,20 @@ class Inbox:
                 window.activate()
                 self.restored.add(key)
             if item["kind"] == "focus":
-                self.ack(key)
-                continue
-            if not notification:
+                topic = "singleinstance.activated"
+                if not self._subscribed(session, topic, "launch"):
+                    self.ack(key)
+                    continue
+                payload = {"kind": "focus", "route": "launch", "value": "", "requestId": key}
+            elif not notification:
                 if not self._subscribed(session, topic, item["route"]):
                     continue
                 try:
-                    _, route, _ = _match(host.config, item["kind"], item["value"])
+                    if item["kind"] == "arguments":
+                        from serpens.extensions.launch import parse_arguments
+                        _, route, _ = parse_arguments(host.config, json.loads(item["value"]))
+                    else:
+                        _, route, _ = _match(host.config, item["kind"], item["value"])
                     if route != item["route"]:
                         raise ValueError("Unexpected route")
                 except (ValueError, OSError):

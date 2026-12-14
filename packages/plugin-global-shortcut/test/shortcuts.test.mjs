@@ -53,6 +53,16 @@ test("removes provisional listeners on partial denial and native conflict", asyn
   assert.deepEqual([...subscriptions.keys()], ["first"]);
 });
 
+test("observes a lost native grant and can bind the action again", async t => {
+  const listeners = fixture(t);
+  await register("toggle", () => {});
+  await window.serpens.invoke("shortcuts.unregister", {actions: ["toggle"]});
+  assert.equal(await isRegistered("toggle"), false);
+  assert.equal(listeners.size, 0);
+  await register("toggle", () => {});
+  assert.equal(await isRegistered("toggle"), true);
+});
+
 test("serializes concurrent registrations and prevents duplicate callbacks", async t => {
   fixture(t);
   const results = await Promise.allSettled([register("one", () => {}), register("one", () => {})]);

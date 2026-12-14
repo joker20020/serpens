@@ -5,7 +5,7 @@ export interface ShortcutEvent {
   action: string;
   shortcut: string;
   id: number;
-  state: "Pressed";
+  state: "Pressed" | "Released";
 }
 
 type Result = { ok: boolean; code: string };
@@ -54,8 +54,17 @@ export function register(actions: Actions, handler: (event: ShortcutEvent) => vo
 }
 
 export async function isRegistered(action: string): Promise<boolean> {
-  await pending;
-  return (await invoke<{registered: boolean}>("shortcuts.is_registered", {action})).registered;
+  let registered = false;
+  await serialize(async () => {
+    registered = (await invoke<{registered: boolean}>("shortcuts.is_registered", {action})).registered;
+    // A compositor can revoke a portal grant independently of this document.
+    if (!registered) {
+      const stop = listeners.get(action);
+      listeners.delete(action);
+      await stop?.();
+    }
+  });
+  return registered;
 }
 
 async function release(names: string[]): Promise<void> {

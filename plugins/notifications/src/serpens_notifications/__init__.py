@@ -1,13 +1,15 @@
-"""Scoped Windows notifications for installed Serpens applications."""
+"""Scoped desktop notifications for installed Serpens applications."""
 
 from contextlib import contextmanager
 from pathlib import Path
 import inspect
+import json
 import logging
 import os
 import re
 import secrets
 import sqlite3
+import sys
 import time
 from threading import Lock
 from weakref import WeakKeyDictionary
@@ -43,7 +45,7 @@ class Settings:
             raise ValueError("Unknown notification option")
         self.identifier = config.identifier
         if not re.fullmatch(r"[A-Za-z][\w.-]{0,127}", self.identifier, re.ASCII):
-            raise ValueError("Invalid Windows notification identity")
+            raise ValueError("Invalid desktop notification identity")
         self.scheme = scheme(config.identifier)
         if any(self.scheme in route.schemes for route in config.build.protocols):
             raise ValueError("Reserved notification scheme")
@@ -71,6 +73,20 @@ class Settings:
 
 
 def _installed(config):
+    if sys.platform in ("linux", "darwin"):
+        try:
+            manifest = json.loads((config.root.parent / "manifest.json").read_text(encoding="utf-8"))
+            if (manifest["installation"]["identifier"] != config.identifier
+                    or manifest["package_id"] != config.package_id
+                    or manifest["platform"] != ("macos" if sys.platform == "darwin" else "linux")
+                    or "notifications" not in manifest["plugins"]):
+                return False
+        except (OSError, ValueError, TypeError, KeyError):
+            return False
+        if sys.platform == "darwin":
+            from Foundation import NSBundle
+            return str(NSBundle.mainBundle().bundleIdentifier()) == config.identifier
+        return True
     if os.name != "nt":
         return False
     import winreg
@@ -88,14 +104,16 @@ def _installed(config):
 
 def diagnostics(config):
     settings = Settings(config)
+    requirements = {"win32": "Windows NSIS installation", "linux": "Packaged app and freedesktop.Notifications",
+                    "darwin": "macOS app with a matching Bundle ID"}
     return {"identity": settings.identifier, "registered": _installed(config),
-            "requires": "Windows NSIS installation", "start_menu_required": False,
-            "categories": sorted(settings.categories), "permission_prompt": False}
+            "requires": requirements[sys.platform], "start_menu_required": False,
+            "categories": sorted(settings.categories), "permission_prompt": sys.platform == "darwin"}
 
 
 def _database(config):
-    return (Path(os.environ["LOCALAPPDATA"]) / config.package_id / "notifications"
-            / (scheme(config.identifier) + ".sqlite"))
+    from serpens.__main__ import _data_home
+    return _data_home() / config.package_id / "notifications" / (scheme(config.identifier) + ".sqlite")
 
 
 @contextmanager
@@ -186,8 +204,10 @@ class Notifications:
         return self.permission_status(category)["state"] == "granted"
 
     def request_permission(self, category):
-        # Windows desktop apps cannot request an interactive grant through ToastNotifier.
-        return self.permission_status(category)
+        state = self.permission_status(category)
+        if state["state"] == "undecided" and hasattr(self.backend, "request"):
+            return _result(self.backend.request())
+        return state
 
     def send_notification(self, category, id, title, body="", icon="", action="", *, window=None, on_close=None):
         policy = self.settings.categories.get(category)
@@ -199,10 +219,15 @@ class Notifications:
         permission = self.permission_status(category)
         if permission["state"] in ("denied", "unsupported"):
             return permission
+        if permission["state"] == "undecided":
+            return _result("failed", "PERMISSION_REQUIRED")
+        if action and not getattr(self.backend, "supports_actions", True):
+            return _result("unsupported", "ACTIONS_UNAVAILABLE")
         owner = self._owner(window)
         token = secrets.token_hex(16)
         launch = f"{self.settings.scheme}://activate/{token}" if action else ""
-        xml = xml_for(title, body, self.settings.icons.get(icon), launch, self.settings.quiet)
+        compose = getattr(self.backend, "compose", xml_for)
+        content = compose(title, body, self.settings.icons.get(icon), launch, self.settings.quiet)
         key = tag(category, id)
 
         def dismissed(reason):
@@ -228,7 +253,7 @@ class Notifications:
                 db.execute("INSERT OR REPLACE INTO notices VALUES (?,?,?,?,?,?,0)",
                            (category, id, action, owner, token, expires))
                 db.execute("INSERT INTO submissions VALUES (?)", (now,))
-                self.backend.show(key, xml, expires, self.settings.quiet, dismissed, self.settings.capacity)
+                self.backend.show(key, content, expires, self.settings.quiet, dismissed, self.settings.capacity)
         except (OSError, sqlite3.Error, ValueError):
             return _result("failed", "SUBMISSION_FAILED")
         return _result("submitted")
@@ -266,7 +291,27 @@ class Notifications:
 class Plugin:
     def setup(self, ctx):
         settings = Settings(ctx.config)
-        backend = Windows(settings.identifier) if _installed(ctx.config) else None
+        backend = None
+        if _installed(ctx.config):
+            if sys.platform == "win32":
+                backend = Windows(settings.identifier)
+            else:
+                from serpens.distribution.activation import current
+                inbox = current.get()
+
+                def activate(url):
+                    if inbox is not None:
+                        try:
+                            inbox.enqueue([claim(ctx.config, url)])
+                        except (OSError, ValueError, sqlite3.Error):
+                            logging.getLogger(__name__).warning("Ignoring inactive notification")
+
+                if sys.platform == "darwin":
+                    from .macos import UserNotifications
+                    backend = UserNotifications(activate)
+                else:
+                    from .linux import select_backend
+                    backend = select_backend(ctx.config, activate)
         if backend:
             ctx.on_close(backend.close)
         service = Notifications(settings, _database(ctx.config), backend)

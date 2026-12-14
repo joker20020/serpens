@@ -34,7 +34,7 @@ export async function isPermissionGranted(category: string): Promise<boolean> {
   return (await permissionStatus(category)).state === "granted";
 }
 
-/** Call from a user interaction. Windows reports current policy without a prompt. */
+/** Call from a user interaction. macOS can prompt. Windows and Linux query the available policy. */
 export function requestPermission(category: string) {
   return invoke<Result<PermissionState>>("notifications.request", {category});
 }

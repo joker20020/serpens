@@ -1,10 +1,11 @@
-"""Serpens Windows global shortcuts. The native service belongs to the UI thread."""
+"""Serpens global shortcuts. The native service belongs to the UI thread."""
 
 import asyncio
 from dataclasses import dataclass
 from itertools import count
 import logging
 import re
+import sys
 from threading import get_ident
 from weakref import WeakSet
 
@@ -18,11 +19,15 @@ _ids = count(1)
 _log = logging.getLogger(__name__)
 
 
-def parse(text):
+def parse(text, *, macos=False):
     if not isinstance(text, str) or not text.isascii():
         raise ValueError("Expected an ASCII shortcut")
     *parts, key = [item.strip().lower() for item in text.split("+")]
-    mods = [_ALIASES.get(item) for item in parts]
+    aliases = _ALIASES
+    if macos:
+        aliases = {**aliases, "cmd": "Command", "command": "Command", "option": "Alt",
+                   "commandorcontrol": "Command", "cmdorctrl": "Command"}
+    mods = [aliases.get(item) for item in parts]
     if not mods or None in mods or len(set(mods)) != len(mods):
         raise ValueError(f"Missing, invalid or repeated modifier: {text}")
     name = key.capitalize()
@@ -32,8 +37,9 @@ def parse(text):
         vk = _KEYS[name]
     else:
         raise ValueError(f"Unsupported or reserved key: {key}")
-    ordered = [mod for mod in _MODS if mod in mods]
-    return "+".join([*ordered, name]), sum(_MODS[mod] for mod in ordered), vk
+    masks = {**_MODS, "Command": 8} if macos else _MODS
+    ordered = [mod for mod in masks if mod in mods]
+    return "+".join([*ordered, name]), sum(masks[mod] for mod in ordered), vk
 
 
 @dataclass(frozen=True)
@@ -55,7 +61,7 @@ class Shortcuts:
             not re.fullmatch("[a-zA-Z][a-zA-Z0-9_-]*", key) for key in bindings
         ):
             raise ValueError("Invalid shortcuts.bindings action IDs")
-        self.bindings = {action: parse(text) for action, text in bindings.items()}
+        self.bindings = {action: parse(text, macos=sys.platform == "darwin") for action, text in bindings.items()}
         if len(set(self.bindings.values())) != len(self.bindings):
             raise ValueError("Duplicate shortcut combinations")
         self.backend = backend
@@ -63,6 +69,8 @@ class Shortcuts:
         self._registered = {}
         self._tokens = {}
         self._closed = False
+        if hasattr(backend, "connect"):
+            backend.connect(self.pressed, self.disconnected)
 
     def _check(self):
         if self._closed or get_ident() != self._thread:
@@ -90,10 +98,10 @@ class Shortcuts:
                 if token > 0xBFFF:
                     raise OSError("Host hotkey IDs exhausted")
                 self.backend.register(token, mods, key)
-            except OSError:
+            except OSError as error:
                 if not self.unregister(added, owner=owner)["ok"]:
                     return _result("ROLLBACK_FAILED")
-                return _result("UNAVAILABLE")
+                return _result("DENIED" if isinstance(error, PermissionError) else "UNAVAILABLE")
             self._registered[action] = _Registration(token, owner, callback)
             self._tokens[token] = action
             added.append(action)
@@ -119,7 +127,13 @@ class Shortcuts:
     def unregister_all(self, *, owner=None):
         return self.unregister([a for a, item in self._registered.items() if item.owner is owner], owner=owner)
 
-    def pressed(self, token, modifiers, key):
+    def disconnected(self, token):
+        self._check()
+        action = self._tokens.pop(token, None)
+        if action is not None:
+            self._registered.pop(action, None)
+
+    def pressed(self, token, modifiers, key, state="Pressed", actual=None):
         self._check()
         action = self._tokens.get(token)
         if action is None:
@@ -127,7 +141,7 @@ class Shortcuts:
         name, expected, vk = self.bindings[action]
         if (modifiers, key) != (expected, vk):
             return
-        self._registered[action].callback({"action": action, "shortcut": name, "id": token, "state": "Pressed"})
+        self._registered[action].callback({"action": action, "shortcut": actual or name, "id": token, "state": state})
 
     def close(self):
         if self._closed:
@@ -136,19 +150,27 @@ class Shortcuts:
         for action, item in list(self._registered.items()):
             if not self.unregister(action, owner=item.owner)["ok"]:
                 _log.error("Could not release shortcut %s", action)
+        if hasattr(self.backend, "close"):
+            self.backend.close()
         self._closed = True
 
 
 class Plugin:
     def setup(self, ctx):
-        from .windows import WindowsBackend
+        if sys.platform == "win32":
+            from .windows import WindowsBackend as Backend
+        elif sys.platform == "darwin":
+            from .macos import CarbonBackend as Backend
+        else:
+            from .linux import select_backend as Backend
 
         if ctx.options.keys() - {"bindings"}:
             raise ValueError("Unknown shortcuts option")
-        self.service = Shortcuts(ctx.options.get("bindings", {}), WindowsBackend())
+        self.service = Shortcuts(ctx.options.get("bindings", {}), Backend())
         ctx.on_close(self.service.close)
         ctx.provide(self.service)
         self._tracked = WeakSet()
+        self._revoked = WeakSet()
         self._lock = asyncio.Lock()
         ctx.bind("shortcuts.register", self.register, with_context=True)
         ctx.bind("shortcuts.unregister", self.unregister, with_context=True)
@@ -160,12 +182,30 @@ class Plugin:
     async def register(self, *, actions, context):
         owner = context.window
         async with self._lock:
+            def revoke():
+                self._revoked.add(owner)
+                self.service.unregister_all(owner=owner)
+
+            def bind():
+                context.check_cancelled()
+                if owner in self._revoked:
+                    return _result("DENIED")
+                result = self.service.register(
+                    actions, lambda event: owner.emit("shortcuts.triggered", event), owner=owner)
+                # A portal consent dialog runs a nested event loop. The original document
+                # can disappear during that loop, even on a single UI thread.
+                if result["ok"] and (owner in self._revoked or context.cancelled):
+                    added = [action for action in actions if self.service.is_registered(action, owner=owner)]
+                    if not self.service.unregister(added, owner=owner)["ok"]:
+                        return _result("ROLLBACK_FAILED")
+                    return _result("DENIED")
+                return result
+
             if owner not in self._tracked:
-                await asyncio.wrap_future(owner.on_close(lambda: self.service.unregister_all(owner=owner)))
+                await asyncio.wrap_future(owner.on_close(revoke))
                 self._tracked.add(owner)
             context.check_cancelled()
-            return await asyncio.wrap_future(owner.run_on_ui(lambda: self.service.register(
-                actions, lambda event: owner.emit("shortcuts.triggered", event), owner=owner)))
+            return await asyncio.wrap_future(owner.run_on_ui(bind))
 
     async def unregister(self, *, actions, context):
         owner = context.window
