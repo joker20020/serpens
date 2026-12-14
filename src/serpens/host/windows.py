@@ -509,6 +509,9 @@ class Window:
     def navigating(self, _, args):
         if string(args, 3) != self.origins.app_url or not self.app.notify_plugins("on_navigation", self.label, self.origins.app_url):
             call(args, 8, (w.BOOL,), True)
+            # Record the policy decision itself. A failed completion for a
+            # superseded navigation is not evidence that this request was denied.
+            self.rejected_navigation_count += 1
             return
         self.revoke_session()
         self.frame = self.frame_navigation = self.bound_frame_session = self.frame_name = None
@@ -516,11 +519,8 @@ class Window:
 
     def navigated(self, _, args):
         navigation = output(args, 5, c.c_uint64)
-        if not output(args, 3, w.BOOL):
-            if navigation == self.navigation:
-                self.revoke_session()
-            else:
-                self.rejected_navigation_count += 1
+        if not output(args, 3, w.BOOL) and navigation == self.navigation:
+            self.revoke_session()
 
     def document_loaded(self, _, args):
         # The document can run the bridge while subresources still hold the load event.

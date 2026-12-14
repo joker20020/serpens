@@ -69,8 +69,10 @@ def test_external_navigation_and_document_reload(app):
     assert main.run("await window.test.subscribe('personal')") is True
     main.evaluate("location.href = 'https://outside.serpens.invalid/'; null")
     if hasattr(main, "rejected_navigation_count"):
-        app.wait(lambda: main.rejected_navigation_count > 0, "blocked navigation completion")
+        app.wait(lambda: main.rejected_navigation_count > 0, "host navigation rejection")
     assert main.evaluate("location.href") == original_url
+    assert main.session.id == old_session
+    assert main.run("await window.test.read('personal')")["title"] == "Plan"
     main.reload()
     assert main.session.id != old_session
     assert emit_change(app) == 0
@@ -221,10 +223,13 @@ isolation_host = "policy.sample.invalid"
             )
         assert main.run("await window.test.read('personal')")["title"] == "Plan"
         assert main.run("await window.test.read('private')") == "PERMISSION_DENIED"
+        previous = main.session
         main.evaluate(f"location.href = '{scheme}://app.serpens.invalid/index.html'; null")
         if native.platform == "windows":
-            host.wait(lambda: main.rejected_navigation_count > 0, "unconfigured navigation completion")
+            host.wait(lambda: main.rejected_navigation_count > 0, "unconfigured navigation rejection")
         assert main.evaluate("location.href") == url
+        assert main.session is previous
+        assert main.run("await window.test.read('private')") == "PERMISSION_DENIED"
         main.reload()
         assert main.run("await window.test.read('personal')")["title"] == "Plan"
     assert sdk.read_bytes() == source
