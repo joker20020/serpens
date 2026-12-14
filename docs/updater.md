@@ -45,7 +45,7 @@ package_check_timeout_seconds = 10
 ```toml
 [[capabilities]]
 windows = ["main"]
-platforms = ["windows", "linux"]
+platforms = ["windows", "linux", "macos"]
 origin = "app"
 
 [[capabilities.grants]]
@@ -86,7 +86,7 @@ if (ready.state === "ready") {
 uv run --no-sync python -m serpens_updater keygen --private-key ../serpens-update-key.pem
 ```
 
-按[发行指南](release.md)在各目标平台构建产物，使用相同应用 ID 和递增的三段数字版本。签名清单绑定应用、通道、版本、发行说明及每种目标的下载地址、大小、SHA-256。目标格式为 `平台-x86_64-模式`，例如 `windows-x86_64-brownfield` 或 `linux-x86_64-isolation`。为每个准备上线的产物添加一个 `--artifact` 参数。命令可在安装了插件 wheel 的发行环境中运行。
+按[发行指南](release.md)在各目标平台构建产物，使用相同应用 ID 和递增的三段数字版本。签名清单绑定应用、通道、版本、发行说明及每种目标的下载地址、大小、SHA-256。目标格式为 `平台-架构-模式`，例如 `windows-x86_64-brownfield` 或 `linux-x86_64-isolation`。为每个准备上线的产物添加一个 `--artifact` 参数。命令可在安装了插件 wheel 的发行环境中运行。
 
 ```text
 uv run --no-sync python -m serpens_updater sign --private-key ../serpens-update-key.pem --app my-notes --channel stable --version 1.2.0 --output latest.json --artifact windows-x86_64-brownfield my-notes-1.2.0-brownfield-setup.exe https://github.com/OWNER/APP/releases/download/v1.2.0/my-notes-1.2.0-brownfield-setup.exe --artifact linux-x86_64-brownfield my-notes-1.2.0-brownfield-amd64.deb https://github.com/OWNER/APP/releases/download/v1.2.0/my-notes-1.2.0-brownfield-amd64.deb
@@ -103,5 +103,18 @@ uv run --no-sync python -m serpens_updater sign --private-key ../serpens-update-
 | --- | --- |
 | Windows 11 x64 | 开发版核对 HKCU 与 64 位 HKLM 的活动目录、版本和范围，兼容仅有 HKCU 记录的旧版。当前用户更新默认静默，全机更新使用交互提升。安装进程等待旧应用退出并再次核对活动目录。更新插件不代替用户接受新许可。详见[安装与升级](windows-installer.md#许可与升级) |
 | Ubuntu 24.04 x86_64 | 使用系统 `pkexec` 和有认证代理的图形会话。插件核对 deb 的包名、版本、架构，用系统 `apt-get` 安装，随后重新启动应用。安装进程日志写入应用数据目录的 `updates/last-install.log` |
+| macOS 开发预览 | 可写入的用户或系统 Applications 目录中的直接分发 .app，要求相同签名团队、应用标识、处理器架构和 IPC 模式 |
+
+### macOS 签名更新
+
+使用目标 `macos-arm64-brownfield`、`macos-arm64-isolation`、`macos-x86_64-brownfield` 或 `macos-x86_64-isolation`，将已签名并公证的单个应用目录打包为 `<app>-<version>-<mode>.app.zip`。归档应保留可执行位且不含符号链接。示例在产物目录执行。
+
+```sh
+zip -qr my-notes-1.2.0-brownfield.app.zip my-notes-1.2.0-brownfield.app
+```
+
+按前文方式签署清单。安装时先核对 Ed25519 签名和归档摘要，再核对新旧应用的元数据、Apple 代码签名、Team ID、Gatekeeper 及候选应用的 `--doctor`。同卷替换失败时尝试恢复旧目录。发现已有 `.previous` 备份则停止并保留现场。更新完成后由用户重新打开应用。此路径已测试归档、元数据和替换回滚，实际签名、公证及升级需在对应架构的 Mac 验证。
+
+开发版检测到 MSI、MSIX、RPM、Snap、Flatpak、AUR、AppImage、pkg 或普通目录包时返回 `disabled / managed_installation`，不启动轮询或自行安装。Ubuntu deb 保留通过系统包管理器执行的安装交接。前端也可以使用[桌面客户端](desktop-plugins.md)中的 `updater`。
 
 开发模式可预览检查与下载。安装交接需要实际安装的应用。UI 和插件权限的背景见 [IPC 与权限边界](ipc-security.md)。设计参考了静态签名端点和退出后安装流程。[Tauri Updater](https://v2.tauri.app/plugin/updater/) · [Electron autoUpdater](https://www.electronjs.org/docs/latest/api/auto-updater/) · [Ubuntu pkexec](https://manpages.ubuntu.com/manpages/noble/man1/pkexec.1.html)

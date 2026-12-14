@@ -1,5 +1,7 @@
 # 应用开发
 
+开发版支持 [Vite HMR、调试工具和图标命令](developer-tools.md)、[应用测试 SDK](testing-sdk.md)及[桌面插件](desktop-plugins.md)。
+
 Serpens 提供 Vue、React 和静态 HTML 模板。脚手架生成项目文件和 `src-serpens/pyproject.toml`。开发者在 `src-serpens/` 显式执行 `uv sync`，生成 `uv.lock` 和 `.venv`。开发、诊断与构建使用该环境。
 
 从 npm 或 PyPI 安装成品后，可按 Quickstart 创建项目、编辑前后端并构建桌面安装包。[使用分发版开发应用](quickstart.md)
@@ -17,11 +19,11 @@ const cancel = await once<{ collection: string }>(
 );
 ```
 
-组件提前卸载时调用 `await cancel()`。处理函数尚未返回时，后续事件也不会重复触发它。当前缺少向其他窗口发送事件的 `emitTo` 接口。详见[事件对照](tauri-parity.md#3-事件ipc-与生命周期)。
+组件提前卸载时调用 `await cancel()`。处理函数尚未返回时，后续事件也不会重复触发它。发送到其他窗口请使用[定向事件](ipc-resources.md)。详见[事件对照](tauri-parity.md#3-事件ipc-与生命周期)。
 
 ## macOS 实验宿主
 
-使用 0.4.0 的[本地 wheel 和 npm 包](release.md#用本地产物验证安装入口)，在图形桌面会话中开发。用 `uv sync --python 3.12` 安装 PyObjC 与 WebKit 绑定。已有应用还需检查插件声明和授权平台列表中的 `macos`。开发入口使用 AppKit 和系统 WKWebView。当前 `build` 会明确报错，尚不支持生成 .app、DMG 或签名发行。
+使用 0.4.0 的[本地 wheel 和 npm 包](release.md#用本地产物验证安装入口)，在图形桌面会话中开发。用 `uv sync --python 3.12` 安装 PyObjC 与 WebKit 绑定。已有应用还需检查插件声明和授权平台列表中的 `macos`。开发入口使用 AppKit 和系统 WKWebView。应用包、DMG、签名与公证的要求见[平台分发](platform-distribution.md)。
 
 在框架源码目录可用以下命令复现[原生回归](../tests/macos/test_host.py)。
 

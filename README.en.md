@@ -64,7 +64,13 @@ Brownfield and Isolation use the same imports and enforce the window's existing 
 
 ## Window and tray development preview
 
-The 0.4.0 development tree adds frameless windows, scoped window controls, custom tray actions and a [separate tray menu WebView](examples/tray-menu/). The public 0.3.0 packages provide the native Open and Exit menu. The AppKit host is experimental. Packaging currently targets Windows and Ubuntu. [Window controls](docs/windows-and-tray.md) · [Tauri 2 desktop coverage](docs/tauri-parity.md) · [API checklist](docs/tauri-api-index.md)
+The 0.4.0 development tree adds frameless windows, scoped window controls, custom tray actions and a [separate tray menu WebView](examples/tray-menu/). The public 0.3.0 packages provide the native Open and Exit menu. The AppKit host and macOS packaging are experimental. [Window controls](docs/windows-and-tray.md) · [Tauri 2 desktop coverage](docs/tauri-parity.md) · [API checklist](docs/tauri-api-index.md)
+
+- [Windows, WebViews, menus and trays](docs/desktop-api.md) · [Targeted events and resources](docs/ipc-resources.md)
+- [Desktop plugins and permissions](docs/desktop-plugins.md) · [Vite, icons and installers](docs/developer-tools.md) · [Testing SDK](docs/testing-sdk.md)
+- [Linux and macOS packaging](docs/platform-distribution.md) · [Acceptance results and limitations](docs/desktop-acceptance.md)
+
+Current-user uninstallers clean framework caches and preserve personal data. For managed installations, quit the app and pass `--serpens-uninstall-cleanup` to its launcher as the affected user before removing the package.
 
 ## Build an application
 

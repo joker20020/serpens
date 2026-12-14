@@ -1,6 +1,14 @@
 # 全局快捷键
 
-Windows 11 x64 开发预览，使用本地 Serpens 0.4.0 和快捷键插件 0.1.0。通过 [RegisterHotKey](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-registerhotkey) 注册，UI 线程收到 [WM_HOTKEY](https://learn.microsoft.com/en-us/windows/win32/inputdev/wm-hotkey) 后按注册所有者投递。当前只报告 `Pressed`，启用 `MOD_NOREPEAT`。暂不支持按键释放、Ubuntu 和 macOS。
+使用本地 Serpens 0.4.0 和快捷键插件 0.1.0。Windows 11 x64 通过 [RegisterHotKey](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-registerhotkey) 注册，UI 线程收到 [WM_HOTKEY](https://learn.microsoft.com/en-us/windows/win32/inputdev/wm-hotkey) 后按注册所有者投递。当前只报告 `Pressed`，启用 `MOD_NOREPEAT`。Windows 暂不提供按键释放事件。
+
+## Linux 与 macOS
+
+- Ubuntu X11 使用 Python Xlib 注册根窗口被动抓取，包括 Caps Lock、Num Lock 和 Scroll Lock 的组合。键位冲突会回滚该批注册。按下和释放分别产生 `Pressed` 与 `Released`。
+- Wayland 调用 [GlobalShortcuts 门户](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.GlobalShortcuts.html)，每个动作建立独立会话。用户可以拒绝或重设快捷键，事件中的 `shortcut` 取门户报告的实际描述。用户拒绝返回 `DENIED`，无门户、服务错误或等待超时返回 `UNAVAILABLE`。会话关闭或服务重启会丢失登记，应用需重新查询。请始终保留窗口或托盘入口。
+- macOS 使用 Carbon 注册系统热键，在 AppKit 主线程转发按下和释放。字母、数字按美式 ANSI 键位解析，系统保留键或冲突返回 `UNAVAILABLE`。
+
+[原生验收](../tests/platforms/test_unix_plugins.py)在 Xvfb 使用真实键盘事件，Weston 仅覆盖缺少门户的路径，macOS 覆盖注册与释放。实际 Wayland 授权、重绑定、系统保留键和实体键盘仍需在目标机器逐项验证。
 
 ## 从本地包安装
 
@@ -27,11 +35,11 @@ CLI 写入 `[plugins.shortcuts]`。在 `src-serpens/serpens.toml` 增加动作�
 restore = "Ctrl+Alt+Shift+F8"
 ```
 
-至少选择一个修饰键，可选 Ctrl、Alt、Shift。Control、CommandOrControl 和 CmdOrCtrl 在此平台映射到 Ctrl。主键支持 A–Z、0–9、F1–F11、Enter 和 Space。重复的修饰键、未支持的按键以及多个动作共用同一组合键会导致插件初始化失败。
+至少选择一个修饰键，可选 Ctrl、Alt、Shift。Control 映射到 Ctrl。CommandOrControl 和 CmdOrCtrl 在 macOS 映射到 Command，在其他平台映射到 Ctrl。macOS 还接受 Command、Cmd 和 Option。主键支持 A–Z、0–9、F1–F11、Enter 和 Space。重复的修饰键、未支持的按键以及多个动作共用同一组合键会导致插件初始化失败。
 
 ## 授权与调用
 
-将[示例权限](../examples/global-shortcut/capabilities.toml)合并到 `src-serpens/capabilities.toml` 中对应的 Windows 主窗口。保留模板的 `app:ping`。每条快捷键授权都只允许动作 ID，例如 `allow = ["restore"]`。应用安装插件时不会自动增加窗口权限。
+将[示例权限](../examples/global-shortcut/capabilities.toml)合并到 `src-serpens/capabilities.toml` 中对应的主窗口，按部署目标设置 `platforms`，可选 `windows`、`linux`、`macos`。保留模板的 `app:ping`。每条快捷键授权都只允许动作 ID，例如 `allow = ["restore"]`。应用安装插件时不会自动增加窗口权限。
 
 | TypeScript 操作 | 所需权限 | 作用范围 |
 | --- | --- | --- |
@@ -46,6 +54,7 @@ import { getCurrentWindow } from "@serpens-app/api/window";
 
 const current = getCurrentWindow();
 await register("restore", async ({ action, shortcut, id, state }) => {
+  if (state !== 'Pressed') return;
   console.log(action, shortcut, id, state);
   await current.unminimize();
   await current.setFocus();

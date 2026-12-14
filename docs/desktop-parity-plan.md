@@ -7,11 +7,14 @@
 ## 开发版进展
 
 - **阶段 7**　已接入[文档清理、UI 调度、定向事件与 Python 服务](plugins.md#开发版的文档生命周期与-python-服务)、安装身份和批量授权。两个插件共用的[联合验收项目](../scripts/build-windows-notifications.py)见阶段 11。
-- **阶段 8**　[Windows 快捷键插件](global-shortcut.md)和[托盘恢复示例](../examples/global-shortcut/)可用本地产物安装。[双模式测试](../tests/e2e/test_global_shortcut.py)覆盖独立进程占用、批量回滚、跨窗口隔离、重载与退出释放。阶段 11 在另一应用取得焦点后合成系统按键验证触发。物理键盘长按去重待手测。当前仅支持 `Pressed`，释放事件与其他平台仍待实现。
+- **阶段 8**　[Windows 快捷键插件](global-shortcut.md)和[托盘恢复示例](../examples/global-shortcut/)可用本地产物安装。[双模式测试](../tests/e2e/test_global_shortcut.py)覆盖独立进程占用、批量回滚、跨窗口隔离、重载与退出释放。阶段 11 在另一应用取得焦点后合成系统按键验证触发。物理键盘长按去重待手测。Windows 仅支持 `Pressed`。其他后端见阶段 12。
 - **阶段 9**　[Windows 安装器](windows-installer.md)已接入简体中文、英文、按语言选择许可、基于摘要确认和安装范围选择。已验证当前用户双模式安装及拒绝、修复、回滚和卸载。[安装器流水线](../.github/workflows/windows-installer.yml)已在 Windows Server 2025 [验证两个范围的安装生命周期](https://github.com/joker20020/serpens/actions/runs/49332809358)。Windows 11 的 UAC 交互、跨账户启动仍待验证。
 - **阶段 10**　Windows 开发版已接入[文件关联、URL 协议、单实例转发和窗口恢复](activation.md)。[双模式回归](../tests/e2e/test_activation.py)覆盖越权、延迟订阅和重载。[安装验收](../scripts/verify-windows-activation.py)通过系统 Shell 发起文件与 URL 请求，并检查跨版本升级和卸载。
 - **阶段 11**　Windows [通知插件](notifications.md)已接入按类别授权、替换、撤回、关闭事件和点击激活。[安装联测](../scripts/verify-windows-notifications.py)覆盖 Vue 与 React、双模式、托盘、快捷键、通知中心、协议、跨版本激活和卸载。交互式 UAC 与跨账户验收单列。
-- **下一步**　阶段 12 分别验证 Ubuntu 和 macOS 后端。
+- **阶段 12**　已接入[原生桌面服务和平台构建器](platform-distribution.md)，按环境记录原生结果。
+- **阶段 13–15**　提供[事件与资源](ipc-resources.md)、[动态窗口、菜单和托盘](desktop-api.md)及[扩展目录](paths.md)，接口限制按[前端清单](tauri-api-index.md)跟踪。
+- **阶段 16**　[23 个独立插件与更新插件](desktop-plugins.md)已接入。加载与授权测试不等同于全部系统交互通过。
+- **阶段 17–18**　提供[开发工具、安装与卸载](developer-tools.md)、[测试 SDK](testing-sdk.md)和[多平台分发](platform-distribution.md)。[分项验收记录](desktop-acceptance.md)列出尚未完成的原生、硬件、签名和商店验收。
 
 ## 交付顺序
 
@@ -254,7 +257,7 @@ Global Shortcut 与 Notifications 单独按阶段 8、11、12 验收。其余 24
 ## 每批完成条件
 
 - [ ] 在[桌面能力表](tauri-parity.md)找到对应阶段，列出本批平台、预期行为、拒绝条件和原生测试。包含多个操作的行按已验收子项拆分，剩余缺口继续保留。
-- [ ] 核对 [API 明细](tauri-api-index.md)中的 276 个缺失名称和 8 个受限名称。模块归属按上文分配，逐项记录 Serpens 对应入口或平台限制。运行[声明检查脚本](../scripts/check-tauri-api.mjs)并另行验证功能语义。16 个内置事件单独验收。
+- [ ] 核对 [API 明细](tauri-api-index.md)中的原始 276 个缺失名称和 8 个受限名称。模块归属按上文分配，逐项记录 Serpens 对应入口或平台限制。运行[声明检查脚本](../scripts/check-tauri-api.mjs)并另行验证功能语义。16 个内置事件单独验收。
 - [ ] Python 契约、TypeScript 类型与行为、实际 WebView、打包后测试分别留证。对受权限控制的接口，在 Brownfield 和 Isolation 下都测试允许、拒绝、撤销、故障恢复和退出清理。
 - [ ] 记录提交号、系统与架构、桌面后端、IPC 模式、安装范围、依赖版本、命令、结果和人工复核项。未运行、跳过和仅模拟成功的项目不得标记为原生通过。
 - [ ] 同步更新配置、开发、权限、插件与打包文档、示例和中英文 README。分批提交到 main。公开发布与商店上架单独安排。

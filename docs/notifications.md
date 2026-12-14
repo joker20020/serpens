@@ -1,6 +1,13 @@
-# Windows 通知插件
+# 桌面通知插件
 
-Serpens 0.4.0 开发版通过可选的 `serpens-notifications` wheel 和 `@serpens-app/plugin-notifications` 前端包接入 Windows 11 x64 的 [WinRT Toast 通知](https://learn.microsoft.com/en-us/windows/apps/develop/notifications/)。两个插件包的本地版本均为 0.1.0。Ubuntu、macOS、计划发送和多按钮通知尚未实现。
+Serpens 0.4.0 开发版通过可选的 `serpens-notifications` wheel 和 `@serpens-app/plugin-notifications` 前端包接入 Windows 11 x64 的 [WinRT Toast 通知](https://learn.microsoft.com/en-us/windows/apps/develop/notifications/)。两个插件包的本地版本均为 0.1.0。Ubuntu、macOS 使用相同的权限模型和前端 API。暂不支持计划发送和多按钮通知。
+
+## Linux 与 macOS
+
+- Ubuntu 需要打包目录中的清单及桌面会话。通过 [freedesktop.Notifications](https://specifications.freedesktop.org/notification-spec/latest/) 探测服务能力。权限无法查询时返回 `unknown`，无服务返回 `unsupported`，无动作支持时带动作的请求返回 `ACTIONS_UNAVAILABLE`。直接 D-Bus 后端只在应用运行时接收点击和关闭事件，通知服务重启会使旧 ID 失效。
+- 为 deb 或 Flatpak 设置至少三段的反向域名 `app.identifier`，如 `org.example.Notes`，各段只使用字母、数字和下划线并以字母开头。启用插件后包中会包含同名 D-Bus 服务。GNOME 的 GTK 通知服务和 Flatpak 门户可通过 [GApplication 动作](https://docs.gtk.org/gio/class.Notification.html)唤醒应用，并用持久化的一次性票据重新校验类别和动作。该路径没有通用关闭回调。需要在实际桌面确认通知守护进程、后台启动策略和安装身份，不能用 Xvfb 测试推断冷启动成功。
+- macOS 要求打包为具有匹配 Bundle ID 的 `.app`。使用 [UserNotifications](https://developer.apple.com/documentation/usernotifications/unusernotificationcenter) 查询设置，只有在用户操作中调用 `requestPermission` 才请求系统授权。明确未决定时直接发送返回 `PERMISSION_REQUIRED`。拒绝后引导用户到系统设置更改，随后重新查询。默认点击和用户关闭采用系统委托回调，动作消费同样检查一次性票据。上架或签名应用的交互授权、拒绝、重启点击须另行实测。
+- 开发模板缺少安装身份时返回 `unsupported / NOT_INSTALLED`。构建方法与卸载边界见 [Linux 与 macOS 分发](platform-distribution.md)。
 
 ## 安装开发版
 
@@ -13,7 +20,7 @@ npm test --prefix packages/plugin-notifications
 npm pack ./packages/plugin-notifications --ignore-scripts --pack-destination .artifacts/distribution
 ```
 
-在应用根目录安装本地包，替换示例路径。Python 插件声明了 WinRT 依赖，由 uv 一起锁定和打包。仅使用 Python 时可以跳过前端包。
+在应用根目录安装本地包，替换示例路径。uv 在 Windows 解析 WinRT，macOS 解析 PyObjC UserNotifications，Ubuntu 使用系统提供的 GI 绑定。仅使用 Python 时可以跳过前端包。
 
 ```powershell
 npm install "E:/path/to/serpens-app-plugin-notifications-0.1.0.tgz"
@@ -51,12 +58,12 @@ icons = ["bell"]
 
 ## 授权与 TypeScript 调用
 
-在 `src-serpens/capabilities.toml` 中为需要操作通知的窗口添加下列独立授权，删除不需要的条目。每个权限按类别精确匹配。框架拒绝返回 `PERMISSION_DENIED`，不会进入 WinRT。Python 端属于受信应用代码。
+在 `src-serpens/capabilities.toml` 中为需要操作通知的窗口添加下列独立授权，删除不需要的条目。每个权限按类别精确匹配。框架拒绝返回 `PERMISSION_DENIED`，不会调用平台通知接口。Python 端属于受信应用代码。
 
 ```toml
 [[capabilities]]
 windows = ["main"]
-platforms = ["windows"]
+platforms = ["windows", "linux", "macos"]
 origin = "app"
 
 [[capabilities.grants]]
@@ -106,11 +113,11 @@ export const dispose = () => Promise.all([stopAction(), stopClose()])
 
 | 方法 | 结果 |
 | --- | --- |
-| `permissionStatus`、`requestPermission` | 返回 `{state, code}`。允许为 `granted`，拒绝为 `denied`，系统不可查询为 `unknown`，不支持为 `unsupported`。预留 `undecided` 表示系统明确报告尚未决定。Windows 桌面没有此授权弹窗，首次发送前可能为 `unknown`。只在用户操作中调用请求方法 |
+| `permissionStatus`、`requestPermission` | 返回 `{state, code}`。允许为 `granted`，拒绝为 `denied`，系统不可查询为 `unknown`，不支持为 `unsupported`。`undecided` 表示系统明确报告尚未决定。Windows 桌面没有此授权弹窗，首次发送前可能为 `unknown`。只在用户操作中调用请求方法 |
 | `isPermissionGranted` | 仅在已明确允许时返回 true。要区分拒绝和未知请使用完整查询 |
-| `sendNotification` | `submitted` 仅确认已提交给 Windows。系统拒绝或不可用返回 `denied`、`unsupported`。其他失败返回 `failed` 和具体代码，例如 `INVALID_ARGUMENT`、`NOT_OWNER`、`QUEUE_FULL`、`RATE_LIMITED` 或 `SUBMISSION_FAILED` |
+| `sendNotification` | `submitted` 仅确认已提交给平台通知服务。系统拒绝或不可用返回 `denied`、`unsupported`。其他失败返回 `failed` 和具体代码，例如 `INVALID_ARGUMENT`、`NOT_OWNER`、`QUEUE_FULL`、`RATE_LIMITED` 或 `SUBMISSION_FAILED` |
 | `cancelNotification` | 返回 `cancelled` 或 `failed`。相同类别和 ID 的替换、撤回仅允许原文档或原 Python 所有者操作。刷新后的新文档不能接管旧通知 |
-| `onAction`、`onClose` | 点击返回类别、ID、动作和请求 ID。关闭回调仅在原文档存活、拥有监听权限且 Windows 提供回调时触发。横幅超时不代表用户已读 |
+| `onAction`、`onClose` | 点击返回类别、ID、动作和请求 ID。关闭回调仅在原文档存活、拥有监听权限且系统提供回调时触发。横幅超时不代表用户已读 |
 
 ## Python 服务
 
@@ -129,7 +136,7 @@ def remind(app):
 
 如果由后端独占处理某个类别，在插件运行期间注册一次 `stop = service.on_action("reminder", handler)`，用 `stop()` 解除。同步回调接收与前端相同的字典，在 UI 线程执行，应尽快返回。该类别不再投递给页面，窗口恢复由回调决定。每次启动均须重新注册。关闭回调由原生事件触发，操作 UI 时使用窗口句柄的调度接口。
 
-## 安装身份和点击流程
+## Windows 安装身份和点击流程
 
 1. `npm run serpens -- doctor` 报告身份、注册状态和类别。开发模式和目录包没有安装注册，发送返回 `unsupported / NOT_INSTALLED`。运行 `npm run serpens -- build --format installer` 后安装并启动应用。
 2. NSIS 按安装范围写入 AppUserModelId 的名称、图标和私有激活协议。无需创建开始菜单快捷方式。升级替换自身记录，卸载仅移除仍归本安装所有的登记。临时状态在 `%LOCALAPPDATA%/<app.id>/notifications/`，卸载保留用户数据。

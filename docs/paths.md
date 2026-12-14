@@ -1,5 +1,7 @@
 # 跨平台应用目录
 
+开发版还支持 macOS 目录解析。新增 `serpens:path-resolve` 作用域包括 `app-local-data`、`app-log`、`cache`、`config`、`data`、`executable`、`fonts`、`home`、`local-data`、`pictures`、`public`、`resources`、`runtime`、`templates`、`temp`。名称映射见 [Python](../src/serpens/paths.py) 与 [TypeScript](../packages/api/src/path.ts)。路径运算及资源解析需要[单独授权](ipc-resources.md)。
+
 Serpens 为 Windows 11 和 Ubuntu 24.04 提供应用数据、配置、缓存、桌面、文档、下载、音乐和视频目录。应用目录以 `serpens.toml` 的 `app.id` 区分，个人目录使用当前用户的系统设置。接口返回路径，由应用决定何时创建目录或读写文件。[Tauri Path API](https://v2.tauri.app/reference/javascript/api/namespacepath/)
 
 | 目录 | IPC 作用域 | Windows | Ubuntu |

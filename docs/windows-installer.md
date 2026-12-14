@@ -1,5 +1,7 @@
 # Windows 安装器
 
+本页描述 NSIS。MSI、MSIX、签名与[卸载后的缓存清理](developer-tools.md#卸载清理)见开发版分发指南。
+
 本页适用于 Serpens 0.4.0 开发版。使用 [NSIS](https://nsis.sourceforge.io/Docs/Chapter4.html) 3.11 在 Windows 11 x64 构建。先按[本地产物指南](release.md#用本地产物验证安装入口)安装同一批的框架和 CLI。已发布的 0.3.0 不识别下列新配置。
 
 启用[通知插件](notifications.md)后，安装器也按所选范围管理应用通知身份、图标和点击激活协议。用户取消开始菜单快捷方式仍可接收通知。

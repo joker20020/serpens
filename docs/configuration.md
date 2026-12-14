@@ -1,5 +1,7 @@
 # Serpens 项目配置
 
+开发版的 `app.deferred_windows` 见[桌面 API](desktop-api.md)。`build.before_build`、`after_build`、`resources`、`external_bins` 见[构建工具](developer-tools.md)，`localized_names` 见[平台分发](platform-distribution.md)。
+
 从 0.3.0 起，桌面宿主、Python CLI 和 npm CLI 共用 `src-serpens/serpens.toml`。只需填写需要覆盖的字段。在已有项目中，将字段合并到同名表，保留模板生成的应用 ID、入口、窗口和图标。运行 `npm run serpens doctor` 或在桌面目录运行 `uv run --no-sync serpens doctor` 可查看生效值。修改后重启桌面应用，分发前重新打包。
 
 ## 窗口和虚拟主机

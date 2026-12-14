@@ -1,5 +1,7 @@
 # 构建、安装与验收
 
+开发版新增格式及卸载范围见[Windows 与构建工具](developer-tools.md)、[Linux 与 macOS 分发](platform-distribution.md)。下文 Windows 安装向导与 WebView2 引导指 NSIS。
+
 开发者在目标平台用 uv 准备环境，先用实际桌面验证应用，再从同一环境构建。框架复制基础 CPython、标准库、已安装的 Python 包和原生扩展，连同应用代码、前端资源及插件元数据生成暂存目录。`manifest.json` 记录文件 SHA256、解释器版本、发行包清单、有效权限、IPC 模式与系统依赖。内容哈希用于核对构建产物。
 
 ## 构建前准备

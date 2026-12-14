@@ -55,7 +55,11 @@ if (isSerpens()) {
 
 ## 开发版窗口和托盘
 
-`main` 的 0.4.0 开发版增加了自绘标题栏、按动作授权的窗口控制和[自定义托盘菜单示例](examples/tray-menu/)。0.3.0 可使用原生托盘菜单。macOS 开发宿主处于实验阶段，当前分发目标仍是 Windows 与 Ubuntu。参阅[窗口和托盘](docs/windows-and-tray.md)及 [Tauri 2 桌面功能逐项对照](docs/tauri-parity.md)和[前端 API 清单](docs/tauri-api-index.md)。
+`main` 的 0.4.0 开发版增加了自绘标题栏、按动作授权的窗口控制和[自定义托盘菜单示例](examples/tray-menu/)。0.3.0 可使用原生托盘菜单。macOS 宿主和打包仍在实验阶段。参阅[窗口和托盘](docs/windows-and-tray.md)及 [Tauri 2 桌面功能逐项对照](docs/tauri-parity.md)和[前端 API 清单](docs/tauri-api-index.md)。
+
+- [动态窗口、WebView、菜单与托盘](docs/desktop-api.md) · [跨窗口事件、Channel 与图像资源](docs/ipc-resources.md)
+- [桌面插件及权限](docs/desktop-plugins.md) · [Vite 开发、图标和打包](docs/developer-tools.md) · [自动化测试 SDK](docs/testing-sdk.md)
+- [卸载清理](docs/developer-tools.md#卸载清理) · [Linux 与 macOS 分发](docs/platform-distribution.md) · [各平台验收状态](docs/desktop-acceptance.md)
 
 ## 安装插件
 
