@@ -6,6 +6,25 @@ import pytest
 from serpens.bundle import copy_project, check_site, write_manifest
 
 
+def test_installation_identity_is_stable_across_versions(tmp_path):
+    from serpens.config import ProjectConfig
+
+    path = tmp_path / "serpens.toml"
+    for version in ("1.0.0", "2.0.0"):
+        path.write_text(f'[app]\nid="notes"\nversion="{version}"\nidentifier="org.example.notes"')
+        config = ProjectConfig.load(tmp_path)
+        assert config.identifier == "org.example.notes"
+        assert config.installation("installer") == {
+            "identifier": "org.example.notes", "format": "installer", "scope": "currentUser"}
+        assert config.installation("deb")["scope"] == "perMachine"
+        assert config.installation("bundle")["scope"] == "portable"
+    path.write_text('[app]\nid="notes"')
+    assert ProjectConfig.load(tmp_path).identifier == "notes"
+    path.write_text('[app]\nidentifier="../app"')
+    with pytest.raises(ValueError, match="identifier"):
+        ProjectConfig.load(tmp_path)
+
+
 def test_project_copy_excludes_development_state(tmp_path):
     project = tmp_path / "project"
     project.mkdir()

@@ -31,6 +31,10 @@ isolation_host = "policy.notebook.invalid"
 
 模板和旧项目中的三个默认 HTTPS 来源是保留的资源别名。宿主按项目映射 HTML、JS 和 CSS 中的别名，统一处理内容安全策略、导航、握手和消息目标。Windows 对自定义资源使用临时副本，Ubuntu 在返回资源时转换，均保留源文件。业务代码可使用相对路径和 `location.origin`。改名可能使浏览器按来源保存的数据不可见。能力表仍用 `origin = "app"`，主机名不会增加任何窗口权限。详见 [IPC 与权限](ipc-security.md)。
 
+## 开发版应用身份
+
+`app.identifier` 可选，用于平台身份、应用信息查询和 doctor 输出，省略时沿用 `app.id`。由点分隔的各段须以英文字母开头，其余字符可用字母、数字、下划线和连字符，总长最多 128。跨版本应保持此值不变。`app.id` 继续决定数据目录和包名。构建清单通过 `installation` 记录 identifier、format 和 scope，当前 NSIS 按当前用户安装，deb 为系统安装，目录产物为 portable。
+
 ## 开发版窗口设置
 
 0.4.0 开发版提供 `app.decorations`，默认为 `true`。关闭后由页面提供标题栏与按钮。`[app.tray]` 可设置 `open_label`、`exit_label` 和 `menu_label`，默认分别为 Open、Exit 和 Menu。指定 `menu_window` 可将已声明的次级窗口用作隐藏的菜单窗口。`menu_width` 和 `menu_height` 默认分别为 260 和 160。见[窗口与托盘](windows-and-tray.md)。

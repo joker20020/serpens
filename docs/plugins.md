@@ -46,6 +46,22 @@ enabled = true
 
 `doctor` 会检查已启用发行包的唯一入口、模块归属、API 版本、平台、命令权限映射和依赖关系。查看输出中的 `plugins` 及 `windows` 字段，可以区分插件已发现、窗口已获授权这两个条件。移除插件时一并清理能力表对其权限的引用。[发现、回滚与清理测试](../tests/contracts/test_plugins.py)
 
+## 开发版的文档生命周期与 Python 服务
+
+插件可从 `ctx.options` 读取 `[plugins.<id>.options]` 的独立副本，在 setup 期间调用一次 `ctx.provide(service)`。全部插件激活成功后，Python 可用 `app.plugin("<id>")` 取得服务。未提供服务、未激活或已关闭时抛出 `KeyError`。该接口不向网页注册命令。
+
+对使用 `ctx.bind(..., with_context=True)` 的命令，`context.window` 绑定调用命令的文档。`window.run_on_ui(callback)` 调度短同步操作，`window.on_close(callback)` 登记导航和关窗时的逆序清理，`window.emit(topic, payload)` 仅发给该文档的已授权订阅。三者均返回 Future。每个文档的清理函数数量受 `runtime.max_resources` 限制。先等待清理登记成功再分配原生资源。文档失效后排队的操作会失败。
+
+```python
+async def start(*, action, context):
+    window = context.window
+    await asyncio.wrap_future(window.on_close(lambda: release(action)))
+    await asyncio.wrap_future(window.run_on_ui(lambda: acquire(action)))
+    return {"active": True}
+```
+
+上例中的 `acquire` 和 `release` 由插件实现，清理需允许操作未执行的情况。应用级操作使用 `context.app.run_on_ui(callback)`，生命周期持续到应用退出。所有窗口与应用操作只在宿主进程中可用。避免在 UI 线程同步等待 Future。
+
 ## 将命令交给 Python 工作进程
 
 在命令描述中声明同一 wheel 内的模块级入口，例如 `worker_entry = "serpens_notes.worker:read"`，在应用的 `[plugins.notes]` 中加入 `process_commands = ["notes.read"]`。插件也可在命令描述中用 `executor = "process"` 指定默认执行方式。setup 仍需绑定该命令，页面继续调用原名称。应用自有命令可以通过 `App.process_command(..., entry="模块:函数", root=项目目录)` 注册。

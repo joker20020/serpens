@@ -1,6 +1,6 @@
 """Load the desktop project configuration without importing application code."""
 
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, field, fields
 from pathlib import Path
 import re
 import tomllib
@@ -168,6 +168,16 @@ class ProjectConfig:
     runtime: RuntimeSettings = RuntimeSettings()
     build: BuildSettings = BuildSettings()
     webview2: WebView2Settings = WebView2Settings()
+    platform_identifier: str | None = None
+    plugin_options: dict[str, dict] = field(default_factory=dict, hash=False)
+
+    @property
+    def identifier(self) -> str:
+        return self.platform_identifier or self.package_id
+
+    def installation(self, format: str) -> dict[str, str]:
+        scope = {"installer": "currentUser", "deb": "perMachine", "bundle": "portable"}[format]
+        return {"identifier": self.identifier, "format": format, "scope": scope}
 
     def frontend_settings(self) -> dict[str, str]:
         # Keep staged assets portable. The host renders these aliases for its engine at load time.
@@ -254,7 +264,12 @@ class ProjectConfig:
         decorations = app.get("decorations", True)
         if not isinstance(decorations, bool):
             raise ValueError("app.decorations must be a boolean")
+        identifier = app.get("identifier")
+        if identifier is not None and (not isinstance(identifier, str) or len(identifier) > 128 or
+                                       not all(_name.fullmatch(part) for part in identifier.split("."))):
+            raise ValueError("app.identifier requires dot-separated identifiers up to 128 characters")
         configured = []
+        options = {}
         process_commands = []
         for plugin_id, spec in data.get("plugins", {}).items():
             if not _name.fullmatch(plugin_id) or not isinstance(spec, dict):
@@ -267,6 +282,9 @@ class ProjectConfig:
                 if not isinstance(name, str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]*", name):
                     raise ValueError(f"plugins.{plugin_id}.distribution must be a Python distribution name")
                 configured.append((plugin_id, name))
+                options[plugin_id] = spec.get("options", {})
+                if not isinstance(options[plugin_id], dict):
+                    raise ValueError(f"plugins.{plugin_id}.options must be a table")
                 commands = spec.get("process_commands", [])
                 if (not isinstance(commands, list)
                         or any(not isinstance(command, str) or not command for command in commands)
@@ -282,6 +300,7 @@ class ProjectConfig:
             linux_icon=_icon(root, icons, "linux", ".png"),
             minimize_to_tray=minimize_to_tray, decorations=decorations,
             tray=tray,
+            platform_identifier=identifier, plugin_options=options,
             width=_positive_int(app, "width", DEFAULT_WIDTH, maximum=32767),
             height=_positive_int(app, "height", DEFAULT_HEIGHT, maximum=32767),
             startup_timeout_ms=_positive_int(app, "startup_timeout_ms", DEFAULT_STARTUP_TIMEOUT_MS),

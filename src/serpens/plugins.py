@@ -1,6 +1,7 @@
 """Discover and authorize installed plugins before importing their entry points."""
 
 from contextlib import ExitStack, contextmanager
+from copy import deepcopy
 from dataclasses import dataclass
 from importlib import metadata
 from importlib.machinery import PathFinder
@@ -178,10 +179,18 @@ class PluginContext:
     def __init__(self, plugin, commands, cleanup, config):
         self.state = {}
         self.config = config
+        self.options = deepcopy(config.plugin_options.get(plugin.id, {}))
+        self._service = None
         self._plugin = plugin
         self._commands = commands
         self._cleanup = cleanup
         self._setup = True
+
+    def provide(self, service):
+        """Expose one Python-only service after the entire plugin plan succeeds."""
+        if not self._setup or self._service is not None or service is None:
+            raise ValueError("Provide one non-null service during plugin setup")
+        self._service = service
 
     def bind(self, name, handler, *, with_context=False):
         if not self._setup or name not in self._plugin.commands or name in self._commands or not callable(handler):
@@ -216,6 +225,7 @@ class PluginPlan:
     def activate(self, app):
         old_commands, old_topics = app.commands, app.topics
         commands, topics = dict(old_commands), dict(old_topics)
+        services = {}
         active = ActivePlugins(self.authority)
         with ExitStack() as cleanup:
             for plugin in self.entries:
@@ -234,11 +244,15 @@ class PluginPlan:
                 for topic, operation in plugin.events.items():
                     topics[topic] = Topic(operation.permission, operation.scope, operation.fields)
                 active.instances.append((plugin.id, instance))
+                if context._service is not None:
+                    services[plugin.id] = context._service
+            old_services, app._services = app._services, services
             app.commands, app.topics = commands, topics
             try:
                 yield active
             finally:
                 app.commands, app.topics = old_commands, old_topics
+                app._services = old_services
 
 
 class ActivePlugins:

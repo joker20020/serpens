@@ -11,7 +11,7 @@ import mimetypes
 import secrets
 from urllib.parse import unquote, urlsplit
 
-from serpens.app import AppHandle, UiQueue, WindowHandle
+from serpens.app import AppHandle, UiQueue, document_handle
 from serpens.config import DEFAULT_STARTUP_TIMEOUT_MS, ProjectConfig
 from serpens.ipc.authority import Authority, Peer
 from serpens.ipc.protocol import MAX_MESSAGE_BYTES, Session
@@ -84,7 +84,7 @@ class WebKitHost:
         self.quit_requested = Event()
         self.handle = AppHandle(
             lambda topic, payload: self.ui.submit(lambda: self.emit(topic, payload)),
-            self.quit_requested.set,
+            self.quit_requested.set, self.ui.submit,
         )
         self.visible = visible
         self.windows = {}
@@ -148,13 +148,7 @@ class WebKitHost:
 
 class WebKitSession:
     def handle(self, session_id):
-        def dispatch(action, value):
-            def update():
-                if self.session is None or self.session.id != session_id or self.closed:
-                    raise RuntimeError("Window document is closed")
-                return self.control(action, value)
-            return self.app.ui.submit(update)
-        return WindowHandle(self.label, dispatch)
+        return document_handle(self, session_id)
 
     def begin_session(self):
         self.session = Session(

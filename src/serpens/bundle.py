@@ -134,7 +134,7 @@ def _runtime(destination, site, system):
     return destination / ("python.exe" if system == "windows" else "bin/python3")
 
 
-def stage(config, plan, bundle, *, loader=None, omit=None):
+def stage(config, plan, bundle, *, loader=None, omit=None, format="bundle"):
     system = "windows" if sys.platform == "win32" else "linux"
     if platform.machine().lower() not in ("amd64", "x86_64"):
         raise ValueError("Serpens first release targets x86-64")
@@ -153,6 +153,7 @@ def stage(config, plan, bundle, *, loader=None, omit=None):
 
     write_manifest(bundle, {
         "package_id": config.package_id, "version": config.version, "platform": system, "arch": "x86_64",
+        "installation": config.installation(format),
         "mode": config.mode, "python": platform.python_version(),
         "system_dependencies": ["WebView2 Evergreen Runtime"] if system == "windows" else [
             "python3-gi", "gir1.2-gtk-4.0", "gir1.2-webkit-6.0",
@@ -174,7 +175,7 @@ def build(config, plan, output, format, loader):
     name = f"{config.package_id}-{config.version}-{config.mode}"
     with tempfile.TemporaryDirectory(prefix=".staging-", dir=output) as directory:
         bundle = Path(directory) / "bundle"
-        stage(config, plan, bundle, loader=loader, omit=output)
+        stage(config, plan, bundle, loader=loader, omit=output, format=format)
         if format == "bundle":
             destination = output / name
             publish_directory(bundle, destination)

@@ -40,8 +40,13 @@ class App:
         self.commands: dict[str, Command] = {}
         self.topics: dict[str, Topic] = {}
         self.state: dict = {}
+        self._services: dict[str, object] = {}
         self._paths: AppPaths | None = None
         self.tray_items: dict[str, tuple[str, Callable]] = {}
+
+    def plugin(self, plugin_id: str):
+        """Look up a Python service published by an active plugin."""
+        return self._services[plugin_id]
 
     @property
     def paths(self) -> AppPaths:
@@ -87,7 +92,7 @@ class App:
             _PATH_PERMISSION, "directory", {"directory": str}, resolve_directory, nullable=True,
         )
         def app_info(*, field):
-            return {"identifier": app_id, "name": config.title or app_id, "version": config.version}.get(field)
+            return {"identifier": config.identifier, "name": config.title or app_id, "version": config.version}.get(field)
 
         self.commands["serpens.app.info"] = Command(_APP_PERMISSION, "field", {"field": str}, app_info)
         self.commands["serpens.window.control"] = Command(
@@ -198,6 +203,18 @@ class WindowHandle:
     label: str
     _dispatch: Callable[[str, object], Future]
 
+    def run_on_ui(self, callback: Callable) -> Future:
+        """Schedule a brief synchronous operation only while this document is alive."""
+        return self._dispatch("run-on-ui", callback)
+
+    def on_close(self, callback: Callable[[], None]) -> Future:
+        """Register a UI-thread cleanup for this document, including navigation."""
+        return self._dispatch("on-close", callback)
+
+    def emit(self, topic: str, payload: dict) -> Future:
+        """Send only to authorized subscriptions of this exact document."""
+        return self._dispatch("emit", (topic, json.loads(json.dumps(payload, allow_nan=False))))
+
     def set_title(self, title: str) -> Future:
         if not isinstance(title, str):
             raise TypeError("Window title must be a string")
@@ -248,10 +265,41 @@ class WindowHandle:
         return self._dispatch("close", None)
 
 
+def document_handle(window, session_id: str) -> WindowHandle:
+    """Shared by all native hosts. Resolve identity on the UI thread, not at enqueue time."""
+    def dispatch(action, value):
+        def update():
+            session = window.session
+            if (session is None or session.closed or session.id != session_id
+                    or getattr(window, "closed", False) or not getattr(window, "alive", True)):
+                raise RuntimeError("Window document is closed")
+            if action == "run-on-ui":
+                return value()
+            if action == "on-close":
+                return session.on_close(value)
+            if action == "emit":
+                count = 0
+                for event in session.events(*value):
+                    if window.send(event) is False:
+                        break
+                    count += 1
+                return count
+            return window.control(action, value)
+        return window.app.ui.submit(update)
+
+    return WindowHandle(window.label, dispatch)
+
+
 @dataclass(frozen=True)
 class AppHandle:
     _emit: Callable[[str, dict], Future]
     _quit: Callable[[], None] | None = None
+    _submit: Callable[[Callable], Future] | None = None
+
+    def run_on_ui(self, callback: Callable) -> Future:
+        if self._submit is None:
+            raise RuntimeError("This application handle has no UI queue")
+        return self._submit(callback)
 
     def emit(self, topic: str, payload: dict) -> Future:
         snapshot = json.loads(json.dumps(payload, allow_nan=False))

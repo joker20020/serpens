@@ -92,6 +92,20 @@ def test_discovery_is_static_and_activation_follows_dependencies(plugins):
     assert "fixture_disabled.plugin" not in sys.modules
 
 
+def test_python_service_and_options_only_live_during_activation(plugins):
+    installed, project = plugins
+    install_metadata(installed, "first", setup='ctx.provide(ctx.options["service"])')
+    project_config(project, first=True)
+    with (project / "serpens.toml").open("a") as stream:
+        stream.write('[plugins.first.options]\nservice = "test"\n')
+    app = App()
+    plan = prepare(installed, ProjectConfig.load(project), app)
+    with plan.activate(app):
+        assert app.plugin("first") == "test"
+    with pytest.raises(KeyError):
+        app.plugin("first")
+
+
 def test_failed_setup_rolls_back_current_and_previous_plugin(plugins):
     installed, project = plugins
     install_metadata(installed, "ok")

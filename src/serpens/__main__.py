@@ -61,6 +61,7 @@ def _diagnose(config, plan, loader):
         version, display = engine_info()
     return {
         "python": sys.executable, "prefix": sys.prefix, "ipc_version": 1,
+        "identifier": config.identifier,
         "mode": config.mode, "host": target, "desktop": display, "engine": version,
         "origins": dict(zip(("app", "sdk", "isolation"), config.origins.hosts)),
         "runtime": asdict(config.runtime), "build": asdict(config.build), "webview2": asdict(config.webview2),

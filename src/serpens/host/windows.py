@@ -14,7 +14,7 @@ from threading import Event
 import time
 import uuid
 
-from serpens.app import AppHandle, UiQueue, WindowHandle, run_tray_action, show_tray_window, tray_menu
+from serpens.app import AppHandle, UiQueue, document_handle, run_tray_action, show_tray_window, tray_menu
 from serpens.config import DEFAULT_STARTUP_TIMEOUT_MS, ProjectConfig
 from serpens.ipc.authority import Authority, Peer
 from serpens.ipc.protocol import Session
@@ -59,7 +59,7 @@ class WindowsApp:
         self.quit_requested = Event()
         self.handle = AppHandle(
             lambda topic, payload: self.ui.submit(lambda: self.emit(topic, payload)),
-            self.quit_requested.set,
+            self.quit_requested.set, self.ui.submit,
         )
         self.visible = visible
         self.windows = {}
@@ -406,13 +406,7 @@ class Window:
             self.tray.restore()
 
     def handle(self, session_id):
-        def dispatch(action, value):
-            def update():
-                if self.session is None or self.session.id != session_id or not self.alive:
-                    raise RuntimeError("Window document is closed")
-                return self.control(action, value)
-            return self.app.ui.submit(update)
-        return WindowHandle(self.label, dispatch)
+        return document_handle(self, session_id)
 
     def control(self, action, value):
         hwnd = self.hwnd

@@ -1,6 +1,7 @@
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 import json
+import logging
 from math import isfinite
 import secrets
 from typing import TYPE_CHECKING
@@ -84,6 +85,7 @@ class Session:
         self.app_handle = app_handle
         self.ready = False
         self.closed = False
+        self._cleanups: list[Callable[[], None]] = []
         self.pending: dict[str, str] = {}
         self.subscriptions: dict[str, tuple[str, str]] = {}
         self.unacknowledged_events: dict[str, str] = {}
@@ -208,7 +210,18 @@ class Session:
             return self.error(request, "RESPONSE_TOO_LARGE")
         return response
 
+    def on_close(self, callback: Callable[[], None]) -> None:
+        if self.closed:
+            raise RuntimeError("Window document is closed")
+        if not callable(callback):
+            raise TypeError("Document cleanup must be callable")
+        if len(self._cleanups) >= self.runtime.settings.max_resources:
+            raise RuntimeError("Document cleanup capacity reached")
+        self._cleanups.append(callback)
+
     def close(self) -> None:
+        if self.closed:
+            return
         self.closed = True
         self.ready = False
         self.channel = None
@@ -217,6 +230,12 @@ class Session:
         self.pending.clear()
         self.subscriptions.clear()
         self.unacknowledged_events.clear()
+        while self._cleanups:
+            cleanup = self._cleanups.pop()
+            try:
+                cleanup()
+            except Exception:
+                logging.getLogger(__name__).exception("Document cleanup failed")
         self.runtime.cleanup_resources(self.resources)
 
     def authorize(self, request: str, permission: str, collection: str) -> bool:
