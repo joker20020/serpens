@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass, field, fields
 from pathlib import Path
+import sys
 import re
 import tomllib
 
@@ -104,6 +105,11 @@ class BuildSettings:
     license: License | None = None
     file_associations: tuple[FileType, ...] = ()
     protocols: tuple[Protocol, ...] = ()
+    localized_names: dict[str, str] = field(default_factory=dict, hash=False)
+    before_build: tuple[str, ...] = ()
+    after_build: tuple[str, ...] = ()
+    resources: tuple[str, ...] = ()
+    external_bins: tuple[str, ...] = ()
 
     @classmethod
     def load(cls, table, root=None):
@@ -113,6 +119,23 @@ class BuildSettings:
         table = dict(table)
         table["file_associations"], table["protocols"] = declarations(
             table.get("file_associations", []), table.get("protocols", []), root)
+        names = table.get("localized_names", {})
+        if not isinstance(names, dict) or any(
+            not re.fullmatch(r"[a-z]{2,3}(?:-[A-Z]{2})?", tag) or not isinstance(value, str)
+            or not value.strip() or any(ord(c) < 32 for c in value) for tag, value in names.items()
+        ):
+            raise ValueError("Invalid build.localized_names")
+        for key in ("before_build", "after_build", "resources", "external_bins"):
+            if key not in table:
+                continue
+            values = table[key]
+            if not isinstance(values, list) or not all(isinstance(v, str) and v and "\0" not in v for v in values):
+                raise ValueError(f"build.{key} requires an array of strings")
+            if key in ("resources", "external_bins"):
+                for value in values:
+                    if Path(value).anchor or ".." in Path(value).parts or not Path(value).parts:
+                        raise ValueError(f"Invalid build.{key} path")
+            table[key] = tuple(values)
         windows = table.pop("windows", {})
         if not isinstance(windows, dict) or windows.keys() - {"installer"}:
             raise ValueError("Invalid build.windows setting")
@@ -186,6 +209,7 @@ class ProjectConfig:
     webview2: WebView2Settings = WebView2Settings()
     platform_identifier: str | None = None
     activation: ActivationOptions = ActivationOptions()
+    deferred_windows: tuple[str, ...] = ()
     plugin_options: dict[str, dict] = field(default_factory=dict, hash=False)
 
     @property
@@ -193,12 +217,17 @@ class ProjectConfig:
         return self.platform_identifier or self.package_id
 
     def installation(self, format: str) -> dict[str, str]:
-        scope = {"installer": self.build.installer.install_mode, "deb": "perMachine", "bundle": "portable"}[format]
+        scope = {"installer": self.build.installer.install_mode, "deb": "perMachine", "bundle": "portable",
+                 "msi": "perMachine" if self.build.installer.install_mode == "perMachine" else "currentUser",
+                 "msix": "currentUser", "app": "portable", "dmg": "portable",
+                 "pkg": "perMachine", "mas": "perMachine", "appimage": "portable", "rpm": "perMachine",
+                 "flatpak": "managed", "snap": "perMachine", "aur": "perMachine"}[format]
         return {"identifier": self.identifier, "format": format, "scope": scope}
 
     def frontend_settings(self) -> dict[str, str]:
         # Keep staged assets portable. The host renders these aliases for its engine at load time.
-        return {"mode": self.mode, "frontendDist": self.build.frontend_dist,
+        origin = ("https" if sys.platform == "win32" else "serpens") + "://" + self.origins.app_host
+        return {"appOrigin": origin, "mode": self.mode, "frontendDist": self.build.frontend_dist,
                 "outputDir": self.build.output_dir, "sdkOrigin": DEFAULT_ORIGINS.sdk,
                 "isolationOrigin": DEFAULT_ORIGINS.isolation}
 
@@ -278,6 +307,10 @@ class ProjectConfig:
         tray = TraySettings.load(app.get("tray", {}))
         if tray.menu_window is not None and (not minimize_to_tray or tray.menu_window not in windows[1:]):
             raise ValueError("app.tray.menu_window requires minimize_to_tray and a secondary window")
+        deferred = app.get("deferred_windows", [])
+        if (not isinstance(deferred, list) or any(x not in windows[1:] or x == tray.menu_window for x in deferred)
+                or len(set(deferred)) != len(deferred)):
+            raise ValueError("app.deferred_windows must list unique secondary non-tray window labels")
         decorations = app.get("decorations", True)
         if not isinstance(decorations, bool):
             raise ValueError("app.decorations must be a boolean")
@@ -316,7 +349,7 @@ class ProjectConfig:
             title=title, windows_icon=_icon(root, icons, "windows", ".ico"),
             linux_icon=_icon(root, icons, "linux", ".png"),
             minimize_to_tray=minimize_to_tray, decorations=decorations,
-            tray=tray,
+            tray=tray, deferred_windows=tuple(deferred),
             activation=ActivationOptions.load(app.get("activation", {}), windows),
             platform_identifier=identifier, plugin_options=options,
             width=_positive_int(app, "width", DEFAULT_WIDTH, maximum=32767),

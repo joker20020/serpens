@@ -135,9 +135,10 @@ test("all directory queries use the scoped path command and preserve errors and 
   t.after(() => { delete globalThis.window; });
   for (const [name, resolve] of Object.entries(path)) {
     assert.equal(api.path[name], resolve);
+    if (!name.endsWith("Dir")) continue;
     if (name === "audioDir") await assert.rejects(resolve(), /PERMISSION_DENIED/);
     else assert.equal(await resolve(), null);
   }
   assert.deepEqual(seen.sort(), ["app-cache", "app-config", "app-data", "desktop", "documents",
-    "downloads", "music", "videos"]);
+    "downloads", "music", "videos", ...["app-local-data","cache","config","data","executable","fonts","home","local-data","pictures","public","resources","runtime","templates","app-log","temp"]].sort());
 });

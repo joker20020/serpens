@@ -226,7 +226,9 @@ class StatusNotifierItem:
 
     def item_method(self, _bus, _sender, _path, _interface, method, _params, invocation):
         invocation.return_value(None)
-        if self.active and method in ("Activate", "SecondaryActivate"):
+        if self.active and getattr(self, "on_click", None):
+            self.after_reply(lambda: self.on_click(method, *_params.unpack()))
+        elif self.active and method in ("Activate", "SecondaryActivate"):
             self.after_reply(self.restore)
         elif self.active and method == "ContextMenu":
             self.after_reply(self.popup)
@@ -244,9 +246,14 @@ class StatusNotifierItem:
             if parent not in self.menu_items:
                 invocation.return_dbus_error("org.freedesktop.DBus.Error.InvalidArgs", "Unknown menu item")
                 return
-            children = [variant("(ia{sv}av)", (item_id, self.selected_properties(item_id, names), []))
-                        for item_id in self.actions] if parent == 0 and depth != 0 else []
-            reply = variant("(u(ia{sv}av))", (1, (parent, self.selected_properties(parent, names), children)))
+            links = getattr(self, "children", {0: self.actions})
+
+            def layout(root, remaining):
+                children = [variant("(ia{sv}av)", layout(child, remaining - 1))
+                            for child in links.get(root, ())] if remaining != 0 else []
+                return root, self.selected_properties(root, names), children
+
+            reply = variant("(u(ia{sv}av))", (1, layout(parent, depth)))
         elif method == "GetGroupProperties":
             ids, names = args
             reply = variant("(a(ia{sv}))", ([(item_id, self.selected_properties(item_id, names))

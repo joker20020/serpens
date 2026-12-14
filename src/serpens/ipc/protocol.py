@@ -75,6 +75,7 @@ class Session:
         commands: Mapping[str, Command], topics: Mapping[str, Topic], runtime: Runtime,
         window_handle: Callable[[str], "WindowHandle"] | None = None,
         app_handle: "AppHandle | None" = None,
+        sender: Callable | None = None,
     ):
         self.id = secrets.token_hex(16)
         self.peer = peer
@@ -84,6 +85,9 @@ class Session:
         self.commands = commands
         self.topics = topics
         self.runtime = runtime
+        self._sender = sender
+        self._created = set()
+        runtime.documents[self.id] = self
         self.resources = Resources(runtime.settings)
         self.window_handle = window_handle(self.id) if window_handle is not None else None
         self.app_handle = app_handle
@@ -149,7 +153,10 @@ class Session:
                     return self.error(request, "PERMISSION_DENIED")
             elif not self.authorize(request, command.permission, scope):
                 return self.error(request, "PERMISSION_DENIED")
-            context = CommandContext(self.resources, self.window_handle, self.app_handle)
+            from serpens.ipc.desktop import route_event
+            if command.handler is route_event:
+                return route_event(self, request, **args)
+            context = CommandContext(self.resources, self.window_handle, self.app_handle, self)
             for field, kind in command.fields.items():
                 if kind is float:
                     args[field] = float(args[field])
@@ -179,6 +186,8 @@ class Session:
                 return self.error(request, "BUSY")
             subscription = secrets.token_hex(16)
             self.subscriptions[subscription] = topic_name, scope
+            if topic_name == "serpens.system" and scope in self._created and self.app_handle:
+                self.app_handle.run_on_ui(lambda: self._replay_creation(subscription, scope))
             return self.message("result", id=request, value={"subscription": subscription})
         if kind == "unsubscribe":
             subscription = message.get("subscription")
@@ -243,6 +252,7 @@ class Session:
         if self.closed:
             return
         self.closed = True
+        self.runtime.documents.pop(self.id, None)
         self.ready = False
         self.channel = None
         for request in self.pending:
@@ -264,7 +274,36 @@ class Session:
         self.record("allowed" if allowed else "denied", permission, request)
         return allowed
 
-    def events(self, topic_name: str, payload: dict) -> list[dict]:
+    def deliver(self, topic, payload):
+        if not self.ready or not self._sender or topic not in self.topics:
+            return 0
+        count = 0
+        for message in self.events(topic, payload):
+            if self._sender(message) is False:
+                self.unacknowledged_events.pop(message["event_id"], None)
+            else:
+                count += 1
+        return count
+
+    def _replay_creation(self, subscription, scope):
+        data = {"event": scope, "source": self.peer.window, "payload": {"label": self.peer.window}}
+        if self._sender and subscription in self.subscriptions:
+            for message in self.events("serpens.system", data, only=subscription):
+                self._sender(message)
+
+    def system_event(self, event, payload=None):
+        name = event if event.startswith("tauri://") else "tauri://" + event
+        if name in ("tauri://window-created", "tauri://webview-created"):
+            self._created.add(name)
+        return self.deliver("serpens.system", {"event": name, "source": self.peer.window,
+                                               "payload": {} if payload is None else payload})
+
+    def publish_channel(self, channel, payload):
+        if not isinstance(channel, str) or not channel or len(channel) > 80:
+            raise ValueError("Invalid channel")
+        return self.deliver("serpens.channel", {"stream": "receive", "id": channel, "data": payload})
+
+    def events(self, topic_name: str, payload: dict, *, only=None) -> list[dict]:
         topic = self.topics[topic_name]
         if topic.fields is not None and (
             payload.keys() != topic.fields.keys()
@@ -279,7 +318,7 @@ class Session:
         for subscription, entry in self.subscriptions.items():
             if len(messages) >= available:
                 break
-            if entry == (topic_name, scope):
+            if entry == (topic_name, scope) and (only is None or subscription == only):
                 event_id = secrets.token_hex(16)
                 event = self.message("event", subscription=subscription, topic=topic_name,
                                      event_id=event_id, payload=payload)

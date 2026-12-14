@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import sys
+import tempfile
 from uuid import UUID
 
 
@@ -20,6 +21,10 @@ _KNOWN_FOLDERS = {
     "downloads": "374de290-123f-4565-9164-39c4925e467b",
     "music": "4bd8d571-6d19-48d3-be97-422220080e43",
     "videos": "18989b1d-99b5-455b-841c-ab7c74e4ddfc",
+    "pictures": "33e28130-4e1e-4676-835a-98395c3bc3bb",
+    "public": "dfdf76a2-c82a-4d63-906a-5644ac457385",
+    "templates": "a63293e8-664e-48db-a079-df759e0509f7",
+    "fonts": "fd228cb7-ae11-4ae3-864c-16f3910ab8fe",
 }
 _XDG_APP_DIRS = {
     "app-data": ("XDG_DATA_HOME", ".local/share"),
@@ -32,6 +37,9 @@ _XDG_USER_DIRS = {
     "downloads": ("XDG_DOWNLOAD_DIR", "Downloads"),
     "music": ("XDG_MUSIC_DIR", "Music"),
     "videos": ("XDG_VIDEOS_DIR", "Videos"),
+    "pictures": ("XDG_PICTURES_DIR", "Pictures"),
+    "templates": ("XDG_TEMPLATES_DIR", "Templates"),
+    "public": ("XDG_PUBLICSHARE_DIR", "Public"),
 }
 _USER_DIR_SETTING = re.compile(r'\s*(XDG_[A-Z]+_DIR)\s*=\s*"((?:\\.|[^"\\])*)"\s*(?:#.*)?')
 
@@ -41,12 +49,15 @@ class AppPaths:
     """Find the current user's directories for one application ID."""
 
     app_id: str
+    root: Path | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.app_id, str) or not re.fullmatch(r"[a-z][a-z0-9-]+", self.app_id):
             raise ValueError("app.id must contain lowercase letters, digits or hyphens")
 
     def resolve(self, directory: str) -> Path:
+        if isinstance(directory, str) and directory in _EXTRA:
+            return _extra(self, directory)
         if not isinstance(directory, str) or directory not in _KNOWN_FOLDERS:
             raise ValueError(f"Unknown directory: {directory!r}")
         if sys.platform == "win32":
@@ -57,6 +68,8 @@ class AppPaths:
                 return base / self.app_id
             return base
         if sys.platform == "darwin":
+            if directory in {"fonts", "templates"}:
+                return _home() / "Library" / ("Fonts" if directory == "fonts" else "Templates")
             from Foundation import NSFileManager, NSUserDomainMask
             import Foundation
 
@@ -69,6 +82,8 @@ class AppPaths:
                 "downloads": Foundation.NSDownloadsDirectory,
                 "music": Foundation.NSMusicDirectory,
                 "videos": Foundation.NSMoviesDirectory,
+                "pictures": Foundation.NSPicturesDirectory,
+                "public": Foundation.NSSharedPublicDirectory,
             }[directory]
             urls = NSFileManager.defaultManager().URLsForDirectory_inDomains_(kind, NSUserDomainMask)
             if not urls:
@@ -76,10 +91,57 @@ class AppPaths:
             base = Path(urls[0].path())
             return base / self.app_id if directory in _XDG_APP_DIRS else base
         if sys.platform == "linux":
+            if directory == "fonts":
+                return _xdg_base(*_XDG_APP_DIRS["app-data"]) / "fonts"
             if directory in _XDG_APP_DIRS:
                 return _xdg_base(*_XDG_APP_DIRS[directory]) / self.app_id
             return _xdg_user_dir(directory)
         raise OSError("Application directories are supported on Windows, Linux and macOS")
+
+    def app_local_data_dir(self) -> Path:
+        return self.resolve("app-local-data")
+
+    def app_log_dir(self) -> Path:
+        return self.resolve("app-log")
+
+    def config_dir(self) -> Path:
+        return self.resolve("config")
+
+    def cache_dir(self) -> Path:
+        return self.resolve("cache")
+
+    def data_dir(self) -> Path:
+        return self.resolve("data")
+
+    def local_data_dir(self) -> Path:
+        return self.resolve("local-data")
+
+    def home_dir(self) -> Path:
+        return self.resolve("home")
+
+    def executable_dir(self) -> Path:
+        return self.resolve("executable")
+
+    def runtime_dir(self) -> Path:
+        return self.resolve("runtime")
+
+    def resource_dir(self) -> Path:
+        return self.resolve("resources")
+
+    def temp_dir(self) -> Path:
+        return self.resolve("temp")
+
+    def template_dir(self) -> Path:
+        return self.resolve("templates")
+
+    def picture_dir(self) -> Path:
+        return self.resolve("pictures")
+
+    def font_dir(self) -> Path:
+        return self.resolve("fonts")
+
+    def public_dir(self) -> Path:
+        return self.resolve("public")
 
     def app_data_dir(self) -> Path:
         return self.resolve("app-data")
@@ -104,6 +166,41 @@ class AppPaths:
 
     def video_dir(self) -> Path:
         return self.resolve("videos")
+
+
+_EXTRA = {"app-local-data", "app-log", "cache", "data", "local-data", "config", "home", "runtime",
+          "temp", "resources", "executable"}
+
+
+def _extra(paths, name):
+    if name == "home":
+        return _home()
+    if name == "temp":
+        return Path(tempfile.gettempdir())
+    if name == "resources":
+        if paths.root is None:
+            raise FileNotFoundError("Resource path requires a project")
+        return paths.root / "resources"
+    if name == "executable":
+        return Path(sys.executable).resolve().parent
+    if name == "app-local-data":
+        return paths.resolve("local-data") / paths.app_id
+    if name == "app-log":
+        if sys.platform == "darwin":
+            return _home() / "Library/Logs" / paths.app_id
+        return paths.app_local_data_dir() / "logs"
+    if name == "runtime":
+        if sys.platform == "linux":
+            value = Path(os.environ.get("XDG_RUNTIME_DIR", ""))
+            if not value.is_absolute():
+                raise FileNotFoundError(name)
+            return value
+        return paths.temp_dir()
+    if sys.platform == "win32":
+        return _windows_known_folder(_KNOWN_FOLDERS["app-cache" if name in {"local-data", "cache"} else "app-data"])
+    if sys.platform == "darwin":
+        return _home() / "Library" / {"cache": "Caches", "config": "Preferences"}.get(name, "Application Support")
+    return _xdg_base(*_XDG_APP_DIRS["app-" + name.removeprefix("local-")])
 
 
 def _home() -> Path:

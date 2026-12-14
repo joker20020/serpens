@@ -10,6 +10,7 @@ export type EventHandler<T> = (payload: T) => void | Promise<void>;
 export type EventFilter = Record<string, string>;
 
 interface DesktopBridge {
+  convertFileSrc?(name: string): string;
   invoke<T>(command: string, args: object, options?: InvokeOptions): Promise<T>;
   listen<T>(topic: string, filter: EventFilter, handler: EventHandler<T>): Promise<UnlistenFn>;
 }

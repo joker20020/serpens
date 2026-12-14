@@ -14,6 +14,12 @@
     "./window": { "types": "./dist/window.d.ts", "import": "./dist/window.js" },
     "./event": { "types": "./dist/event.d.ts", "import": "./dist/event.js" },
     "./activation": { "types": "./dist/activation.d.ts", "import": "./dist/activation.js" },
+    "./image": { "types": "./dist/image.d.ts", "import": "./dist/image.js" },
+    "./mocks": { "types": "./dist/mocks.d.ts", "import": "./dist/mocks.js" },
+    "./dpi": { "types": "./dist/dpi.d.ts", "import": "./dist/dpi.js" },
+    "./webview": { "types": "./dist/webview.d.ts", "import": "./dist/webview.js" },
+    "./webviewWindow": { "types": "./dist/webviewWindow.d.ts", "import": "./dist/webviewWindow.js" },
+    "./menu": { "types": "./dist/menu.d.ts", "import": "./dist/menu.js" },
     "./path": { "types": "./dist/path.d.ts", "import": "./dist/path.js" }
   },
   "repository": {
@@ -24,7 +30,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "prepack": "npm run build",
-    "test": "npm run build && tsc -p test/tsconfig.json && node --test test/api.test.mjs"
+    "test": "npm run build && tsc -p test/tsconfig.json && node --test test/*.test.mjs"
   },
   "devDependencies": {
     "typescript": "6.0.3"

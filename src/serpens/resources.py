@@ -16,6 +16,7 @@ _log = logging.getLogger(__name__)
 class _Resource:
     rows: tuple
     on_close: Callable[[], None] | None
+    kind: str = "rows"
 
 
 class Resources:
@@ -26,7 +27,21 @@ class Resources:
         self._closed = False
 
     def add(self, rows: Iterable, *, on_close: Callable[[], None] | None = None) -> str:
-        resource = _Resource(tuple(rows), on_close)
+        return self._add(_Resource(tuple(rows), on_close))
+
+    def store(self, kind: str, value, *, on_close=None) -> str:
+        if not kind or kind == "rows":
+            raise ValueError("Expected an opaque resource type")
+        return self._add(_Resource((value,), on_close, kind))
+
+    def get(self, handle, kind):
+        with self._lock:
+            entry = self._entries[handle]
+            if entry.kind != kind or kind == "rows":
+                raise KeyError(handle)
+            return entry.rows[0]
+
+    def _add(self, resource):
         with self._lock:
             if self._closed:
                 raise RuntimeError("Document resources are closed")
@@ -40,6 +55,8 @@ class Resources:
         if type(offset) is not int or offset < 0 or type(size) is not int or not 1 <= size <= self.settings.max_page_size:
             raise ValueError("Invalid resource page")
         with self._lock:
+            if self._entries[handle].kind != "rows":
+                raise KeyError(handle)
             rows = self._entries[handle].rows
             end = offset + size
             return {"items": list(rows[offset:end]), "next": end if end < len(rows) else None}

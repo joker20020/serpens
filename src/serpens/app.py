@@ -13,6 +13,7 @@ from threading import Lock
 from serpens.config import RuntimeSettings
 from serpens.ipc.protocol import Command, Topic
 from serpens.paths import AppPaths
+from serpens import desktop
 from serpens.worker import WorkerEntry
 
 
@@ -29,6 +30,11 @@ _WINDOW_ACTIONS = frozenset({
 
 
 def _check_registration_permission(permission: str) -> None:
+    if permission in desktop.PERMISSIONS or permission in {
+        "serpens:event-send", "serpens:event-listen", "serpens:system-listen", "serpens:channel",
+        "serpens:resource", "serpens:asset", "serpens:permission-query", "serpens:path-operation",
+    }:
+        raise ValueError(f"{permission} is reserved for Serpens")
     if permission in ("serpens:open-file", "serpens:open-url"):
         raise ValueError("Reserved Serpens activation permission")
     if permission in (_WINDOW_PERMISSION, _APP_PERMISSION, _TRAY_PERMISSION):
@@ -89,7 +95,7 @@ class App:
                     raise ValueError(f"Duplicate activation topic {topic}")
                 self.topics[topic] = Topic(f"serpens:open-{kind}", "route",
                                            {"requestId": str, "route": str, "kind": str, "value": str})
-        paths = AppPaths(app_id)
+        paths = AppPaths(app_id, config.root)
 
         def resolve_directory(*, directory: str) -> str | None:
             try:
@@ -101,6 +107,8 @@ class App:
             _PATH_PERMISSION, "directory", {"directory": str}, resolve_directory, nullable=True,
         )
         def app_info(*, field):
+            if field in desktop.APP_FIELDS:
+                return desktop.info(config, field)
             return {"identifier": config.identifier, "name": config.title or app_id, "version": config.version}.get(field)
 
         self.commands["serpens.app.info"] = Command(_APP_PERMISSION, "field", {"field": str}, app_info)
@@ -119,6 +127,9 @@ class App:
         self.commands["serpens.tray.action"] = Command(
             _TRAY_PERMISSION, "action", {"action": str}, tray_action, with_context=True,
         )
+        desktop.bind(self, config)
+        from serpens.ipc.desktop import bind
+        bind(self, config)
         self._paths = paths
 
     def command(self, name: str, *, permission: str, scope: str, params: Mapping[str, type],
@@ -224,6 +235,42 @@ class WindowHandle:
         """Send only to authorized subscriptions of this exact document."""
         return self._dispatch("emit", (topic, json.loads(json.dumps(payload, allow_nan=False))))
 
+    def inner_size(self) -> Future:
+        return self._dispatch("inner-size", None)
+
+    def outer_size(self) -> Future:
+        return self._dispatch("outer-size", None)
+
+    def outer_position(self) -> Future:
+        return self._dispatch("outer-position", None)
+
+    def set_position(self, x: int, y: int) -> Future:
+        return self._dispatch("set-position", {"x": x, "y": y})
+
+    def set_size(self, width: int, height: int) -> Future:
+        return self._dispatch("set-size", {"width": width, "height": height})
+
+    def set_outer_size(self, width: int, height: int) -> Future:
+        return self._dispatch("set-outer-size", {"width": width, "height": height})
+
+    def current_monitor(self) -> Future:
+        return self._dispatch("current-monitor", None)
+
+    def available_monitors(self) -> Future:
+        return self._dispatch("available-monitors", None)
+
+    def scale_factor(self) -> Future:
+        return self._dispatch("scale-factor", None)
+
+    def center(self) -> Future:
+        return self._dispatch("center", None)
+
+    def set_fullscreen(self, enabled: bool) -> Future:
+        return self._dispatch("set-fullscreen", enabled)
+
+    def set_always_on_top(self, enabled: bool) -> Future:
+        return self._dispatch("set-always-on-top", enabled)
+
     def set_title(self, title: str) -> Future:
         if not isinstance(title, str):
             raise TypeError("Window title must be a string")
@@ -293,7 +340,7 @@ def document_handle(window, session_id: str) -> WindowHandle:
                         break
                     count += 1
                 return count
-            return window.control(action, value)
+            return desktop.dispatch(window, action, value)
         return window.app.ui.submit(update)
 
     return WindowHandle(window.label, dispatch)

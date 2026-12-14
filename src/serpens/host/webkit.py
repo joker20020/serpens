@@ -12,6 +12,7 @@ import secrets
 from urllib.parse import unquote, urlsplit
 
 from serpens.app import AppHandle, UiQueue, document_handle
+from .webkit_controls import tick
 from serpens.config import DEFAULT_STARTUP_TIMEOUT_MS, ProjectConfig
 from serpens.ipc.authority import Authority, Peer
 from serpens.ipc.protocol import MAX_MESSAGE_BYTES, Session
@@ -115,6 +116,13 @@ class WebKitHost:
         while True:
             self.pump()
             self.ui.drain()
+            for window in tuple(self.windows.values()):
+                if getattr(window, "parent", None) and window.parent not in self.windows:
+                    window.close()
+                else:
+                    tick(window)
+            if getattr(self, 'activation', None) is not None:
+                self.activation.pump(self)
             sessions = {window.session.id: window for window in self.windows.values() if window.session}
             for completion in self.runtime.drain():
                 window = sessions.get(completion.key[0])
@@ -147,14 +155,28 @@ class WebKitHost:
 
 
 class WebKitSession:
+    pending_close = None
+
+    def intercept_close(self):
+        if self.pending_close:
+            return True
+        if self.ready:
+            token = secrets.token_hex(12)
+            if self.session.system_event("close-requested", {"id": token}):
+                self.pending_close = token, time.monotonic() + 2
+                return True
+        return False
+
     def handle(self, session_id):
         return document_handle(self, session_id)
 
     def begin_session(self):
+        from .webkit_menu import inherit
+        inherit(self)
         self.session = Session(
             self.app.mode, self.identity, Peer(self.label, self.platform, "app"),
             self.app.authority, self.app.trace, self.app.commands, self.app.topics, self.app.runtime,
-            self.handle, self.app.handle,
+            self.handle, self.app.handle, sender=self.send,
         )
         self.token = secrets.token_hex(32)
         if self.session.channel:
@@ -207,6 +229,8 @@ class WebKitSession:
                 self.send(response)
             if not ready and self.ready:
                 self.app.notify_plugins("document_ready", self.label)
+                self.session.system_event("window-created", {"label": self.label})
+                self.session.system_event("webview-created", {"label": self.label})
         return True
 
     def initialize_frame(self):
@@ -261,7 +285,13 @@ class WebKitSession:
             self.reply(context, reply, self.outbox.popleft())
 
     def revoke_session(self):
+        if hasattr(self, "menus"):
+            self.menus.close()
+        self.pending_close = None
+        self._state = None
         if self.session is not None:
+            if self.closed and self.ready:
+                self.session.system_event("destroyed", {"label": self.label})
             self.session.close()
             self.session = None
         if self.pending_receive is not None:

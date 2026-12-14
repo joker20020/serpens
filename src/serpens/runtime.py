@@ -8,6 +8,7 @@ import inspect
 import logging
 from queue import Empty, SimpleQueue
 from threading import Event, Thread
+from weakref import WeakValueDictionary
 from typing import TYPE_CHECKING
 
 from serpens.config import RuntimeSettings
@@ -27,7 +28,18 @@ class CommandContext:
     resources: Resources | None = None
     window: "WindowHandle | None" = None
     app: "AppHandle | None" = None
+    _session: object = field(default=None, repr=False)
     _cancelled: Event = field(default_factory=Event, init=False, repr=False)
+
+    async def send(self, channel: str, payload) -> int:
+        """Send one bounded, document-local channel event on the UI thread."""
+        self.check_cancelled()
+        if not self.window or not self._session:
+            raise RuntimeError("No active document")
+        def publish():
+            self.check_cancelled()
+            return self._session.publish_channel(channel, payload)
+        return await asyncio.wrap_future(self.window.run_on_ui(publish))
 
     @property
     def cancelled(self) -> bool:
@@ -59,6 +71,7 @@ class Runtime:
     def __init__(self, *, workers: int | None = None, capacity: int | None = None,
                  settings: RuntimeSettings = RuntimeSettings()):
         self.settings = settings
+        self.documents = WeakValueDictionary()
         workers = settings.workers if workers is None else workers
         capacity = settings.capacity if capacity is None else capacity
         if workers < 1 or capacity < 1:

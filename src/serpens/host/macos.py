@@ -21,11 +21,35 @@ def engine_info():
     return str(bundle.objectForInfoDictionaryKey_("CFBundleVersion")), "macos"
 
 
+class SerpensOpenDelegate(F.NSObject, protocols=[objc.protocolNamed("NSApplicationDelegate")]):
+    def application_openURLs_(self, application, urls):
+        from serpens.distribution.activation import desktop_events
+
+        try:
+            events = desktop_events(self.config, [str(url.absoluteString()) for url in urls])
+        except (ValueError, OSError):
+            return
+        self.inbox.enqueue(events)
+
+
 class MacApp(WebKitHost):
+    def __exit__(self, *args):
+        if getattr(self, "open_delegate", None):
+            self.native.setDelegate_(self.old_delegate)
+            self.open_delegate = None
+        return super().__exit__(*args)
+
     def __enter__(self):
         self.engine_version, self.actual_desktop = engine_info()
         self.native = NS.NSApplication.sharedApplication()
         self.native.setActivationPolicy_(NS.NSApplicationActivationPolicyRegular)
+        from serpens.distribution.activation import current
+        if current.get() is not None:
+            self.old_delegate = self.native.delegate()
+            self.open_delegate = SerpensOpenDelegate.alloc().init()
+            self.open_delegate.config = self.config
+            self.open_delegate.inbox = current.get()
+            self.native.setDelegate_(self.open_delegate)
         self.native.finishLaunching()
         if self.mode == "isolation" and not all(
             (self.config.isolation_dir / name).is_file() for name in ("index.html", "frame.js")
@@ -35,6 +59,8 @@ class MacApp(WebKitHost):
         try:
             self.runtime = Runtime(settings=self.config.runtime)
             for label in self.config.windows:
+                if label in getattr(self.config, "deferred_windows", ()):
+                    continue
                 self.windows[label] = Window(self, label)
                 self.notify_plugins("window_created", label)
             for window in self.windows.values():
@@ -157,6 +183,9 @@ class SerpensDelegate(F.NSObject, protocols=[
             reply.return_error_message("WebKit message failed")
             window.app.error = error
 
+    def windowShouldClose_(self, sender):
+        return not self.owner.intercept_close()
+
     def windowWillClose_(self, notification):
         self.owner.close(native=True)
 
@@ -219,6 +248,8 @@ class Window(WebKitSession):
         self.widget.setTitle_(app.config.window_title(label))
         self.widget.center()
         self.view = _WKView.alloc().initWithFrame_configuration_(rect, config)
+        if getattr(app, "devtools", False) and hasattr(self.view, "setInspectable_"):
+            self.view.setInspectable_(True)
         self.view.setNavigationDelegate_(self.delegate)
         self.widget.setContentView_(self.view)
 
@@ -273,6 +304,10 @@ class Window(WebKitSession):
         self.widget.makeKeyAndOrderFront_(None)
         return True
 
+    def activate(self):
+        self.app.native.activateIgnoringOtherApps_(True)
+        self.restore_from_tray()
+
     def restore_from_tray(self):
         self.remove_tray()
         if self.widget.isMiniaturized():
@@ -311,7 +346,7 @@ class Window(WebKitSession):
         return {"show": self.restore_from_tray, "unminimize": self.restore_from_tray,
                 "set-focus": self.restore_from_tray, "title": lambda: str(widget.title()),
                 "hide": lambda: widget.orderOut_(None), "is-visible": widget.isVisible,
-                "is-maximized": widget.isZoomed, "close": self.close}[action]()
+                "is-maximized": widget.isZoomed, "close": lambda: None if self.intercept_close() else self.close()}[action]()
 
     def reply(self, context, reply, payload):
         reply.finish(json.dumps(payload, ensure_ascii=True))

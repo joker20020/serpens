@@ -109,6 +109,8 @@ class WindowsApp:
             self.wait(lambda: self.environment is not None, "WebView2 environment",
                       timeout=self.config.startup_timeout_ms / 1000)
             for label in self.config.windows:
+                if label in self.config.deferred_windows:
+                    continue
                 self.windows[label] = Window(self, label)
                 self.notify_plugins("window_created", label)
             for window in self.windows.values():
@@ -217,6 +219,9 @@ class WindowsApp:
                     self.notify_plugins("on_hotkey", message.wParam, message.lParam & 0xffff,
                                         (message.lParam >> 16) & 0xffff)
                     continue
+                if message.message in (0x100, 0x104) and any(
+                        item.desktop.menus.accelerate(message) for item in tuple(self.windows.values())):
+                    continue
                 translate_message(c.byref(message))
                 dispatch_message(c.byref(message))
             while self.retired_frames:
@@ -231,6 +236,7 @@ class WindowsApp:
                     raise OSError(f"WebView2 controller creation was aborted for {label}")
                 else:
                     window.update_bounds()
+                    window.desktop.tick()
             self.ui.drain()
             self.deliver_completions()
             if self.activation is not None:
@@ -310,6 +316,8 @@ class Window:
                 destroy_window(self.hwnd)
                 raise
         set_window_icons(self.hwnd, app.window_icons)
+        from .win32_desktop import Desktop
+        self.desktop = Desktop(self)
         if self.is_menu:
             win32.configure_menu_window(self.hwnd)
         if app.visible and not self.is_menu:
@@ -330,6 +338,7 @@ class Window:
         return self.session is not None and self.session.ready
 
     def start(self):
+        self.desktop.menus.inherit()
         with self.app.callback(
             "6c4819f3-c9b7-4260-8127-c9f5bde7f68c", (HRESULT, P), self.controller_ready
         ) as completion:
@@ -348,10 +357,16 @@ class Window:
         add_ref(controller)
         self.controller = controller
         self.view = output(controller, 25, P)  # get_CoreWebView2
+        from .win32_drop import attach
+        try:
+            self.desktop.drop_target = attach(self)
+        except OSError:
+            import logging
+            logging.getLogger(__name__).warning("Native file drops unavailable", exc_info=True)
         settings = output(self.view, 3, P)
         try:
             for slot in (8, 12, 14, 16):  # dialogs, devtools, menus, host objects
-                call(settings, slot, (w.BOOL,), False)
+                call(settings, slot, (w.BOOL,), slot == 12 and getattr(self.app, "devtools", False))
         finally:
             release(settings)
         view3 = query(self.view, ICORE3)
@@ -542,7 +557,7 @@ class Window:
         self.session = Session(
             self.app.mode, self.identity, Peer(self.label, "windows", "app"),
             self.app.authority, self.app.trace, self.app.commands, self.app.topics, self.app.runtime,
-            self.handle, self.app.handle,
+            self.handle, self.app.handle, sender=self.send,
         )
         if self.session.channel:
             self.frame_name = f"serpens-{uuid.uuid4().hex}"
@@ -629,6 +644,9 @@ class Window:
 
     def revoke_session(self):
         if self.session is not None:
+            if self.closed and self.ready:
+                self.session.system_event("destroyed", {"label": self.label})
+            self.desktop.reset_document()
             self.session.close()
             self.session = None
 
@@ -649,6 +667,8 @@ class Window:
             self.send(response)
         if not was_ready and self.session.ready:
             self.app.notify_plugins("document_ready", self.label)
+            self.session.system_event("window-created", {"label": self.label})
+            self.session.system_event("webview-created", {"label": self.label})
 
     def reload(self):
         previous = self.session
@@ -722,6 +742,7 @@ class Window:
         if self.tray is not None:
             self.tray.close()
         self.revoke_session()
+        self.desktop.close()
         self.bound_frame_session = None
         try:
             for frame in tuple(self.frames):

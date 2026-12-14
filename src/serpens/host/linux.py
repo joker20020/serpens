@@ -77,6 +77,8 @@ class LinuxApp(WebKitHost):
                 str(self.profile / "data"), str(self.profile / "cache"),
             )
             for label in self.config.windows:
+                if label in getattr(self.config, "deferred_windows", ()):
+                    continue
                 self.windows[label] = Window(self, label)
                 self.notify_plugins("window_created", label)
             for window in self.windows.values():
@@ -145,6 +147,8 @@ class Window(WebKitSession):
         self.view = app.WebKit.WebView(
             web_context=app.context, network_session=app.network, user_content_manager=self.manager,
         )
+        if getattr(app, "devtools", False):
+            self.view.get_settings().set_enable_developer_extras(True)
         self.listen(self.view, "decide-policy", self.decide_policy, True)
         self.listen(self.view, "load-changed", self.load_changed)
         self.listen(self.view, "web-process-terminated", self.renderer_failed)
@@ -157,7 +161,10 @@ class Window(WebKitSession):
         if self.is_menu:
             self.widget.set_resizable(False)
             self.listen(self.widget, "notify::is-active", self.menu_focus_changed)
-        self.widget.set_child(self.view)
+        self.root_box = app.Gtk.Box.new(app.Gtk.Orientation.VERTICAL, 0)
+        self.view.set_vexpand(True)
+        self.root_box.append(self.view)
+        self.widget.set_child(self.root_box)
         if app.config.minimize_to_tray and label == app.config.windows[0]:
             self.add_tray_minimize_button()
         if app.actual_desktop == "wayland" and app.config.linux_icon is not None:
@@ -225,6 +232,9 @@ class Window(WebKitSession):
         if self.tray is not None:
             tray, self.tray = self.tray, None
             tray.close()
+
+    def activate(self):
+        self.restore_from_tray()
 
     def restore_from_tray(self):
         self.close_tray()
@@ -372,8 +382,8 @@ class Window(WebKitSession):
         self.view.reload()
         self.app.wait(lambda: self.ready and self.session is not previous, "reloaded document handshake")
 
-    def close(self, *_):
-        if self.closed:
+    def close(self, *signal):
+        if self.closed or (signal and self.intercept_close()):
             return True
         self.closed = True
         self.close_tray()

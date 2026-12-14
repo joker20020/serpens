@@ -102,6 +102,25 @@ def tray_application(native, tmp_path):
         watcher.close()
 
 
+def test_dynamic_linux_tray_nested_menu_and_removal(tray_application):
+    from serpens.host.webkit_menu import ensure
+
+    host, watcher = tray_application
+    menus = ensure(host.windows["main"])
+    items = [{"id": "view", "text": "View", "items": [
+        {"id": "preview", "text": "Preview", "checked": True}, {"id": "line", "separator": True}]}]
+    registered = menus.tray("create", {"id": "doc", "items": items})
+    service = watcher.accept(host, 0)
+    host.wait(registered.done, "native icon registered")
+    assert registered.result() is True
+    _, root = watcher.call(host, service, "/MenuBar", "com.canonical.dbusmenu", "GetLayout", "(iias)", (0, -1, []))
+    nested = root[2][0][2]
+    assert nested[0][1]["toggle-state"] == 1
+    assert nested[1][1]["type"] == "separator"
+    assert menus.tray("remove", {"id": "doc"})
+    host.wait(lambda: not watcher.has_owner(service), "native icon released")
+
+
 def test_linux_tray_waits_for_registration_and_restores_same_document(tray_application):
     host, watcher = tray_application
     main = host.windows["main"]
