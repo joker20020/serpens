@@ -10,6 +10,8 @@ from tempfile import TemporaryDirectory
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 from serpens.extensions.catalog import CATALOG
 
+PLUGIN_VERSION = "0.1.0"
+
 
 def schema(**fields):
     properties = ", ".join(f'{key} = {{ type = "{value}" }}' for key, value in fields.items())
@@ -48,7 +50,8 @@ def build(name, out):
         dependencies = ["serpens-desktop>=0.4.0", *CATALOG[name].dependencies]
         (root / "pyproject.toml").write_text(f"""[project]
 name = "serpens-{name}"
-version = "0.1.0"
+version = "{PLUGIN_VERSION}"
+description = "Serpens desktop plugin for {name}"
 requires-python = ">=3.11"
 dependencies = {json.dumps(dependencies)}
 [project.entry-points."serpens.plugins"]

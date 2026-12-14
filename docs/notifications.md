@@ -1,6 +1,6 @@
 # 桌面通知插件
 
-Serpens 0.4.0 开发版通过可选的 `serpens-notifications` wheel 和 `@serpens-app/plugin-notifications` 前端包接入 Windows 11 x64 的 [WinRT Toast 通知](https://learn.microsoft.com/en-us/windows/apps/develop/notifications/)。两个插件包的本地版本均为 0.1.0。Ubuntu、macOS 使用相同的权限模型和前端 API。暂不支持计划发送和多按钮通知。
+Serpens 0.4.0 通过可选的 `serpens-notifications` wheel 和 `@serpens-app/plugin-notifications` 前端包接入 Windows 11 x64 的 [WinRT Toast 通知](https://learn.microsoft.com/en-us/windows/apps/develop/notifications/)。两个插件包的本地版本均为 0.1.0。Ubuntu、macOS 使用相同的权限模型和前端 API。暂不支持计划发送和多按钮通知。
 
 ## Linux 与 macOS
 
@@ -9,7 +9,16 @@ Serpens 0.4.0 开发版通过可选的 `serpens-notifications` wheel 和 `@serpe
 - macOS 要求打包为具有匹配 Bundle ID 的 `.app`。使用 [UserNotifications](https://developer.apple.com/documentation/usernotifications/unusernotificationcenter) 查询设置，只有在用户操作中调用 `requestPermission` 才请求系统授权。明确未决定时直接发送返回 `PERMISSION_REQUIRED`。拒绝后引导用户到系统设置更改，随后重新查询。默认点击和用户关闭采用系统委托回调，动作消费同样检查一次性票据。上架或签名应用的交互授权、拒绝、重启点击须另行实测。
 - 开发模板缺少安装身份时返回 `unsupported / NOT_INSTALLED`。构建方法与卸载边界见 [Linux 与 macOS 分发](platform-distribution.md)。
 
-## 安装开发版
+## 安装
+
+在项目根目录执行以下命令。若 PyPI 尚未提供该插件，请按下节使用本地 wheel。
+
+```sh
+npm install @serpens-app/plugin-notifications
+npm run serpens -- plugin add serpens-notifications
+```
+
+### 可选的本地构建
 
 按[本地产物指南](release.md#用本地产物验证安装入口)创建 Vue 或 React 应用，完成首次 `uv sync`，保留构建好的 `packages/api/dist`。在 Serpens 仓库根目录执行以下命令。
 

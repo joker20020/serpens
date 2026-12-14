@@ -1,6 +1,6 @@
 # 全局快捷键
 
-使用本地 Serpens 0.4.0 和快捷键插件 0.1.0。Windows 11 x64 通过 [RegisterHotKey](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-registerhotkey) 注册，UI 线程收到 [WM_HOTKEY](https://learn.microsoft.com/en-us/windows/win32/inputdev/wm-hotkey) 后按注册所有者投递。当前只报告 `Pressed`，启用 `MOD_NOREPEAT`。Windows 暂不提供按键释放事件。
+使用 Serpens 0.4.0 和快捷键插件 0.1.0。Windows 11 x64 通过 [RegisterHotKey](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-registerhotkey) 注册，UI 线程收到 [WM_HOTKEY](https://learn.microsoft.com/en-us/windows/win32/inputdev/wm-hotkey) 后按注册所有者投递。当前只报告 `Pressed`，启用 `MOD_NOREPEAT`。Windows 暂不提供按键释放事件。
 
 ## Linux 与 macOS
 
@@ -9,6 +9,13 @@
 - macOS 使用 Carbon 注册系统热键，在 AppKit 主线程转发按下和释放。字母、数字按美式 ANSI 键位解析，系统保留键或冲突返回 `UNAVAILABLE`。
 
 [原生验收](../tests/platforms/test_unix_plugins.py)在 Xvfb 使用真实键盘事件，Weston 仅覆盖缺少门户的路径，macOS 覆盖注册与释放。实际 Wayland 授权、重绑定、系统保留键和实体键盘仍需在目标机器逐项验证。
+
+## 安装
+
+```sh
+npm install @serpens-app/plugin-global-shortcut
+npm run serpens -- plugin add serpens-global-shortcut
+```
 
 ## 从本地包安装
 

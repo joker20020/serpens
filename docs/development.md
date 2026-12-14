@@ -44,7 +44,7 @@ Vue 和 React 保留默认模板的页面、样式和组件。桌面 CLI 在启�
 
 ## 通过 npm 创建
 
-下列公共注册表命令可安装已发布的 0.3.0。Ubuntu 用户先在 `src-serpens/` 执行 `uv venv --python /usr/bin/python3 --system-site-packages`，再执行首次 `uv sync`。如需 0.4.0 开发版窗口、托盘及事件接口，请用同一批本地产物完成以下流程。[本地产物验收](release.md#用本地产物验证安装入口)
+下列命令从公共注册表安装最新版本。Ubuntu 用户先在 `src-serpens/` 执行 `uv venv --python /usr/bin/python3 --system-site-packages`，再执行首次 `uv sync`。如需验证源码修改，请用同一批本地产物完成以下流程。[本地产物验收](release.md#用本地产物验证安装入口)
 
 ```bash
 npm create serpens@latest my-app -- --template react

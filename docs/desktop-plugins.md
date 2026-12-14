@@ -1,8 +1,18 @@
-# 桌面插件开发预览
+# 桌面插件
 
-Serpens 0.4.0 源码版提供 23 个独立插件 wheel，另有独立的[更新插件](updater.md)。它们共用 `@serpens-app/plugin-desktop` 类型客户端。只安装需要的 wheel，每个插件单独启用，默认没有窗口权限。已公开的 0.3.0 不能使用这些接口。另见[快捷键](global-shortcut.md)和[通知](notifications.md)。
+Serpens 0.4.0 提供 23 个独立插件 wheel，另有独立的[更新插件](updater.md)。它们共用 `@serpens-app/plugin-desktop` 类型客户端。只安装需要的 wheel，每个插件单独启用，默认没有窗口权限。已公开的 0.3.0 不能使用这些接口。另见[快捷键](global-shortcut.md)和[通知](notifications.md)。
 
 ## 安装和授权
+
+在已执行 `uv sync` 的应用根目录安装客户端和所需的插件。插件的 Python 分发名为 `serpens-<插件 ID>`，例如下方的 `store` 和 `cli`。权限配置见下文。PyPI 分批上架插件，若所需包尚不可用，请按下方说明从同版源码构建 wheel。
+
+```sh
+npm install @serpens-app/plugin-desktop
+npm run serpens -- plugin add serpens-store
+npm run serpens -- plugin add serpens-cli
+```
+
+### 可选的本地构建
 
 先按[本地产物指南](release.md#用本地产物验证安装入口)从当前源码构建框架、CLI 和 API，创建应用并在 `src-serpens` 执行 `uv sync`。在框架仓库根目录运行以下命令。
 

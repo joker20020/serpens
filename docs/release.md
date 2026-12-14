@@ -21,7 +21,7 @@ uv venv --python /usr/bin/python3 --system-site-packages
 
 ## 用本地产物验证安装入口
 
-本节的 0.4.0 指仓库开发版。本地创建项目时四份产物需要同版。公开 0.3.0 的使用方法见 [Quickstart](quickstart.md)。目前只为 Windows 和 Ubuntu 生成安装包。
+本节以 0.4.0 为例。本地创建项目时四份核心产物需要同版。公共注册表的使用方法见 [Quickstart](quickstart.md)。
 
 从 Serpens 源码仓库根目录构建框架 wheel、三个 npm tarball 和测试用 notes 插件 wheel。
 

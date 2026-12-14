@@ -1,0 +1,17 @@
+{
+  "name": "@serpens-app/plugin-updater",
+  "version": "0.1.0",
+  "description": "Typed client for signed application updates in Serpens",
+  "type": "module",
+  "sideEffects": false,
+  "files": ["index.js", "index.d.ts"],
+  "exports": { ".": { "types": "./index.d.ts", "import": "./index.js" } },
+  "types": "./index.d.ts",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/joker20020/serpens.git",
+    "directory": "packages/plugin-updater"
+  },
+  "peerDependencies": { "@serpens-app/api": ">=0.4.0" },
+  "dependencies": { "@serpens-app/plugin-desktop": "^0.1.0" }
+}

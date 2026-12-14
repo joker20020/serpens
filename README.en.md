@@ -62,9 +62,9 @@ if (isSerpens()) {
 
 Brownfield and Isolation use the same imports and enforce the window's existing capabilities. [Frontend API](packages/api/README.md) · [Project settings](docs/configuration.md)
 
-## Window and tray development preview
+## Windows and trays
 
-The 0.4.0 development tree adds frameless windows, scoped window controls, custom tray actions and a [separate tray menu WebView](examples/tray-menu/). The public 0.3.0 packages provide the native Open and Exit menu. The AppKit host and macOS packaging are experimental. [Window controls](docs/windows-and-tray.md) · [Tauri 2 desktop coverage](docs/tauri-parity.md) · [API checklist](docs/tauri-api-index.md)
+Serpens 0.4.0 adds frameless windows, scoped window controls, custom tray actions and a [separate tray menu WebView](examples/tray-menu/). Version 0.3.0 provides the native Open and Exit menu. The AppKit host and macOS packaging are experimental. [Window controls](docs/windows-and-tray.md) · [Tauri 2 desktop coverage](docs/tauri-parity.md) · [API checklist](docs/tauri-api-index.md)
 
 - [Windows, WebViews, menus and trays](docs/desktop-api.md) · [Targeted events and resources](docs/ipc-resources.md)
 - [Desktop plugins and permissions](docs/desktop-plugins.md) · [Vite, icons and installers](docs/developer-tools.md) · [Testing SDK](docs/testing-sdk.md)

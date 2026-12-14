@@ -53,9 +53,9 @@ if (isSerpens()) {
 
 两种 IPC 模式共用相同的导入方式和窗口授权。[前端 API](packages/api/README.md) · [项目配置](docs/configuration.md)
 
-## 开发版窗口和托盘
+## 窗口和托盘
 
-`main` 的 0.4.0 开发版增加了自绘标题栏、按动作授权的窗口控制和[自定义托盘菜单示例](examples/tray-menu/)。0.3.0 可使用原生托盘菜单。macOS 宿主和打包仍在实验阶段。参阅[窗口和托盘](docs/windows-and-tray.md)及 [Tauri 2 桌面功能逐项对照](docs/tauri-parity.md)和[前端 API 清单](docs/tauri-api-index.md)。
+Serpens 0.4.0 增加了自绘标题栏、按动作授权的窗口控制和[自定义托盘菜单示例](examples/tray-menu/)。0.3.0 可使用原生托盘菜单。macOS 宿主和打包仍在实验阶段。参阅[窗口和托盘](docs/windows-and-tray.md)及 [Tauri 2 桌面功能逐项对照](docs/tauri-parity.md)和[前端 API 清单](docs/tauri-api-index.md)。
 
 - [动态窗口、WebView、菜单与托盘](docs/desktop-api.md) · [跨窗口事件、Channel 与图像资源](docs/ipc-resources.md)
 - [桌面插件及权限](docs/desktop-plugins.md) · [Vite 开发、图标和打包](docs/developer-tools.md) · [自动化测试 SDK](docs/testing-sdk.md)
@@ -83,8 +83,8 @@ if (isSerpens()) {
 | [系统通知](docs/notifications.md) | Windows 安装版预览，支持按类别授权、替换、撤回和点击恢复 |
 | [全局快捷键](docs/global-shortcut.md) | Windows 开发预览，含[恢复托盘窗口示例](examples/global-shortcut/) |
 | [自动更新](docs/updater.md) | 签名、发现、下载和安装更新 |
-| [文件与链接激活](docs/activation.md) | Windows 开发版的文件关联、自定义 URL 协议和单实例窗口恢复 |
-| [Windows 安装器](docs/windows-installer.md) | 开发版的中英双语、许可确认、安装范围和静默部署 |
+| [文件与链接激活](docs/activation.md) | Windows 文件关联、自定义 URL 协议和单实例窗口恢复 |
+| [Windows 安装器](docs/windows-installer.md) | 中英双语、许可确认、安装范围和静默部署 |
 | [构建与验收](docs/release.md) | 构建分发产物、安装应用和运行平台回归 |
 
 ## 参与开发

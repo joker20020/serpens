@@ -4,7 +4,23 @@ Serpens Updater 是独立 wheel。应用启动后立即检查更新，默认每�
 
 ## 启用插件
 
-从 Serpens 仓库构建 wheel。
+在已执行 `uv sync` 的 Serpens 0.4.0 项目根目录安装 Python 插件与可选的 TypeScript 客户端。若 PyPI 尚未提供 `serpens-updater`，请按本节下方的本地 wheel 步骤安装后端。
+
+```sh
+npm run serpens -- plugin add serpens-updater
+npm install @serpens-app/plugin-updater
+```
+
+纯 Python 项目可在 `src-serpens/` 运行 `uv run --no-sync serpens plugin add serpens-updater`。先完成下文的签名源和窗口权限配置，再从前端调用更新器。
+
+```ts
+import { updater } from "@serpens-app/plugin-updater"
+
+const result = await updater.check("stable")
+console.log(result.state, result.version)
+```
+
+如已使用 `@serpens-app/plugin-desktop`，可直接从中导入同一 `updater`。如需使用本地包，可从 Serpens 仓库构建 wheel。
 
 ```text
 uv build --wheel --out-dir .artifacts/wheels plugins/updater

@@ -2,7 +2,7 @@
 
 参阅[桌面插件索引](desktop-plugins.md)，按需安装独立 wheel。全局快捷键、通知和更新仍有各自的插件文档。
 
-仓库提供独立的[签名更新插件](updater.md)、[全局快捷键插件](global-shortcut.md)和[系统通知插件](notifications.md)。快捷键和通知目前仅供 Windows 开发版使用。
+仓库提供独立的[签名更新插件](updater.md)、[全局快捷键插件](global-shortcut.md)和[系统通知插件](notifications.md)。其余 23 个可选包见[桌面插件](desktop-plugins.md)。
 
 插件可以通过 `ctx.config` 读取当前项目配置。应用完成窗口握手后调用 `app_ready(app, profile)`。后台任务可用传入的 AppHandle 发送事件，或调用 `app.quit()` 请求宿主沿正常生命周期退出。
 
@@ -32,7 +32,7 @@ notes = "serpens_notes.plugin:create_plugin"
 
 完整字段、权限组与包布局见[插件描述](../examples/plugins/notes/src/serpens_notes/serpens-plugin.toml)和[发行项目配置](../examples/plugins/notes/pyproject.toml)。
 
-开发版插件清单中的 `platforms` 支持 `windows`、`linux` 和 `macos`。每个插件应只声明经过验证的平台。应用的 `capabilities.toml` 还需单独为对应的平台、来源、窗口和作用域授权。当前随仓库提供的更新插件仅面向 Windows 和 Ubuntu。
+开发版插件清单中的 `platforms` 支持 `windows`、`linux` 和 `macos`。每个插件应只声明经过验证的平台。应用的 `capabilities.toml` 还需单独为对应的平台、来源、窗口和作用域授权。更新能力取决于平台及安装包格式，详见[更新插件](updater.md)。
 
 ## 加载和清理
 

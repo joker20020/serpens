@@ -1,6 +1,6 @@
 # 使用 Serpens 分发版开发应用
 
-Serpens 发布到公共注册表后，可用 npm 创建 Vue 或 React 应用，也可从 PyPI 安装框架后创建纯 HTML 应用。
+可用 npm 创建 Vue 或 React 应用，也可从 PyPI 安装框架后创建纯 HTML 应用。
 
 ## 准备环境
 
@@ -51,7 +51,7 @@ npm run serpens build
 
 ## 在 TypeScript 中调用桌面命令
 
-0.3.0 的 Vue 和 React 模板已声明 `@serpens-app/api`。已有 Serpens 项目可以在前端根目录执行 `npm install @serpens-app/api`。将下面的代码放在 `src/main.ts` 或 `src/main.tsx` 的模块顶层，再执行 `npm run serpens dev`。
+从 0.3.0 起，Vue 和 React 模板已声明 `@serpens-app/api`。已有 Serpens 项目可以在前端根目录执行 `npm install @serpens-app/api`。将下面的代码放在 `src/main.ts` 或 `src/main.tsx` 的模块顶层，再执行 `npm run serpens dev`。
 
 ```ts
 import { invoke, isSerpens } from "@serpens-app/api/core";
