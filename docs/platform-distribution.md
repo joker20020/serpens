@@ -86,5 +86,5 @@ require_acceptance = true
 
 - [平台契约测试](../tests/contracts/test_unix_distribution.py)检查本地化元数据、许可、文件与链接、快捷键、通知和分发边界。可在 Windows 执行可移植部分。
 - [Ubuntu 工作流](../.github/workflows/ubuntu-acceptance.yml)分别覆盖 X11、Wayland 下两种 IPC 模式的原生测试，以及 deb 安装、升级、数据库、清理和卸载。Xvfb 与 Weston 不能代替实体桌面的用户授权操作。
-- [macOS 工作流](../.github/workflows/macos-acceptance.yml)运行两种 IPC 模式、插件注册和已搬迁应用的验证。以实际运行记录中的系统和 CPU 架构为准。
+- [macOS 工作流](../.github/workflows/macos-acceptance.yml)分别在 macOS 26 Intel 和 arm64 运行两种 IPC 模式、插件注册和已搬迁应用的验证。以实际运行记录中的系统和 CPU 架构为准。
 - 原生结果以工作流和人工记录为准。编写工作流不代表测试通过。额外 Linux 格式、交互式许可、商店签名与公证、真实通知点击和 Wayland 门户授权仍需各自目标环境验收。

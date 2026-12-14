@@ -10,7 +10,7 @@ import pytest
 from serpens import App
 from serpens.config import ProjectConfig
 from serpens.plugins import prepare_plugins
-from test_bridge import EXAMPLE
+from test_bridge import EXAMPLE, assert_personal_event
 
 
 PLUGIN = EXAMPLE.parent / "plugins" / "notes"
@@ -63,7 +63,7 @@ def test_wheel_command_and_events_follow_the_same_window_permissions(native, ins
             assert settings.run("await window.test.subscribe('personal')") == "PERMISSION_DENIED"
             assert main.run("await window.test.subscribe('personal')") is True
             assert host.emit("notes.changed", {"collection": "personal"}) == 1
-            assert main.run("await window.test.nextEvent()") == {"collection": "personal"}
+            assert_personal_event(host, main)
             assert sum(row["stage"] == "handler" for row in host.trace) == 2
     assert not app.commands and not app.topics
 

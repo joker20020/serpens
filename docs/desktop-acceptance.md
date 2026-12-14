@@ -17,7 +17,7 @@
 
 首批 [macOS 26 运行器](https://github.com/joker20020/serpens/actions/runs/49355162196)通过两种模式的 WKWebView、菜单、托盘、插件和迁移后应用包测试。该记录不覆盖后加的嵌入视图、拖放或其他 CPU 架构。首批 Linux 结果暴露 Wayland 窗口初始化问题。修正 GDK 类型加载时序后，[Ubuntu 24.04](https://github.com/joker20020/serpens/actions/runs/49355871815)两种模式的 Wayland 原生测试和四组 deb 安装、离线启动、升级和卸载测试通过。另见 [Windows 安装器](https://github.com/joker20020/serpens/actions/runs/49355871636)与 [npm、pip 分发验收](https://github.com/joker20020/serpens/actions/runs/49355871665)。
 
-后续 [010b8c1 的 Ubuntu 验收](https://github.com/joker20020/serpens/actions/runs/49356983295)新增 GTK 子视图和拖放，Wayland 两种模式均通过。对应 [macOS 任务](https://github.com/joker20020/serpens/actions/runs/49356983349)单独记录 AppKit 结果。每次提交以该次作业状态为准。
+后续 [010b8c1 的 Ubuntu 验收](https://github.com/joker20020/serpens/actions/runs/49356983295)新增 GTK 子视图和拖放，Wayland 两种模式均通过。对应 [macOS 任务](https://github.com/joker20020/serpens/actions/runs/49356983349)因托管运行器容量不足未能启动。后续工作流按 [GitHub 运行器标签](https://docs.github.com/en/actions/how-tos/write-workflows/choose-where-workflows-run/choose-the-runner-for-a-job)将 macOS 26 Intel 和 arm64 拆开验证。每次提交以该次作业状态为准。
 
 ## 本地结果
 

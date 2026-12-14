@@ -34,12 +34,21 @@ def emit_change(app):
     return app.emit("notes.changed", {"collection": "personal"})
 
 
+def assert_personal_event(host, main):
+    # A successful send only queues the event. WebKit's evaluation callback
+    # can run before the isolated document finishes dispatching the listener.
+    session = main.session
+    host.wait(lambda: not session.unacknowledged_events, "notes.changed handler acknowledgement")
+    assert main.session is session and session.ready
+    assert main.run("await window.test.nextEvent()") == {"collection": "personal"}
+
+
 def test_command_event_and_unsubscribe(app):
     main = app.windows["main"]
     assert main.run("await window.test.read('personal')") == {"title": "Plan", "body": "Friday"}
     assert main.run("await window.test.subscribe('personal')") is True
     assert emit_change(app) == 1
-    assert main.run("await window.test.nextEvent()") == {"collection": "personal"}
+    assert_personal_event(app, main)
     assert main.run("await window.test.unsubscribe()") is True
     assert emit_change(app) == 0
 

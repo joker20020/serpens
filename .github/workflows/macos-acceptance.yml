@@ -11,7 +11,12 @@ permissions:
 
 jobs:
   webkit:
-    runs-on: macos-26
+    name: WebKit / ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26-intel, macos-26]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     env:
       UV_MANAGED_PYTHON: "1"

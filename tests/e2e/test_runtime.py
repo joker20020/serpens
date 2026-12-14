@@ -5,7 +5,7 @@ import shutil
 
 import pytest
 
-from test_bridge import EXAMPLE, app, make_app
+from test_bridge import EXAMPLE, assert_personal_event, app, make_app
 
 
 def test_async_commands_finish_out_of_order_while_the_window_stays_responsive(native, tmp_path):
@@ -235,7 +235,7 @@ def test_window_proxy_and_document_owned_resources(native, tmp_path):
         main, settings = app.windows["main"], app.windows["settings"]
         assert main.run("await window.test.subscribe('personal')") is True
         handle = json.dumps(main.run("await window.test.read('personal', 'open')")["handle"])
-        assert main.run("await window.test.nextEvent()") == {"collection": "personal"}
+        assert_personal_event(app, main)
         title = win32_title(main) if native.platform == "windows" else main.widget.get_title()
         assert title == "Serpens resource demo"
         assert main.run(f"await window.test.read('personal', {handle})") == {

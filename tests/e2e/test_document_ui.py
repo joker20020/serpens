@@ -1,4 +1,4 @@
-from test_bridge import EXAMPLE, make_app
+from test_bridge import EXAMPLE, assert_personal_event, make_app
 
 
 def test_document_delivery_and_reload_cleanup(native, tmp_path):
@@ -13,7 +13,7 @@ def test_document_delivery_and_reload_cleanup(native, tmp_path):
         send = previous.emit("notes.changed", {"collection": "personal"})
         host.wait(send.done, "document event")
         assert send.result() == 1
-        assert main.run("await window.test.nextEvent()") == {"collection": "personal"}
+        assert_personal_event(host, main)
         main.reload()
         assert closed == ["old"]
         assert main.run("await window.test.subscribe('personal')") is True
