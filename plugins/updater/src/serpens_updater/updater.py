@@ -188,7 +188,7 @@ class Updater:
                 return self._set("ready")
             self._set("downloading")
             release = self.release
-            suffix = ".exe" if self.target.startswith("windows-") else ".deb"
+            suffix = {"windows": ".exe", "linux": ".deb", "macos": ".app.zip"}[self.target.split("-")[0]]
             self.cache.mkdir(parents=True, exist_ok=True, mode=0o700)
             deadline = time.monotonic() + self.settings.download_timeout_seconds
             digest, length = hashlib.sha256(), 0
