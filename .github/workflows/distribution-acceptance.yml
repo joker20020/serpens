@@ -38,7 +38,7 @@ jobs:
           cp .github/scripts/{run-distribution-acceptance,run-ubuntu-desktop,run-with-diagnostics}.sh "$archives"
           cd "$archives"
           sha256sum -- *.whl *.tgz > SHA256SUMS
-      - name: Test and pack the Windows shortcut plugin
+      - name: Test and pack the Windows preview plugins
         run: |
           preview="$RUNNER_TEMP/shortcut-preview"
           mkdir -p "$preview"
@@ -46,6 +46,10 @@ jobs:
           npm ci --prefix packages/plugin-global-shortcut --ignore-scripts --no-audit --no-fund
           npm test --prefix packages/plugin-global-shortcut
           npm pack ./packages/plugin-global-shortcut --ignore-scripts --pack-destination "$preview"
+          uv build --wheel --out-dir "$preview" plugins/notifications
+          npm ci --prefix packages/plugin-notifications --ignore-scripts --no-audit --no-fund
+          npm test --prefix packages/plugin-notifications
+          npm pack ./packages/plugin-notifications --ignore-scripts --pack-destination "$preview"
       - uses: actions/upload-artifact@v7
         with:
           name: serpens-distribution
