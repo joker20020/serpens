@@ -168,6 +168,9 @@ def stage(config, plan, bundle, *, loader=None, omit=None, format="bundle"):
 
 
 def build(config, plan, output, format, loader):
+    from serpens.notification_identity import enabled, load_plugin
+    if enabled(config):
+        load_plugin(plan).Settings(config)
     output = output.resolve()
     if output == config.root:
         raise ValueError("Use a separate output directory inside or outside the project")
@@ -184,7 +187,7 @@ def build(config, plan, output, format, loader):
             from serpens.build_windows import build_installer
             icon = config.windows_icon.relative_to(config.root) if config.windows_icon is not None else None
             return build_installer(bundle, output / f"{name}-setup.exe", config.package_id, config.version,
-                                   title=config.title, icon=icon, settings=config.build)
+                                   title=config.title, icon=icon, settings=config.build, notifications=enabled(config))
         if sys.platform == "linux" and format == "deb":
             from serpens.build_deb import build_deb
             icon = config.linux_icon.relative_to(config.root) if config.linux_icon is not None else None

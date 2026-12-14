@@ -13,6 +13,7 @@ from serpens.activation import Inbox, parse_open
 from serpens.ipc.authority import Peer
 from serpens.config import ProjectConfig
 from serpens.plugins import prepare_plugins
+from serpens.notification_identity import enabled as notifications_enabled
 
 
 def _target():
@@ -49,6 +50,11 @@ def _loader():
     return resolve_loader()
 
 
+def _notification_diagnostics(config, plan):
+    from serpens.notification_identity import load_plugin
+    return load_plugin(plan).diagnostics(config)
+
+
 def _diagnose(config, plan, loader):
     target = _target()
     if target == "windows":
@@ -63,6 +69,7 @@ def _diagnose(config, plan, loader):
     return {
         "python": sys.executable, "prefix": sys.prefix, "ipc_version": 1,
         "identifier": config.identifier,
+        **({"notifications": _notification_diagnostics(config, plan)} if notifications_enabled(config) else {}),
         "mode": config.mode, "host": target, "desktop": display, "engine": version,
         "origins": dict(zip(("app", "sdk", "isolation"), config.origins.hosts)),
         "runtime": asdict(config.runtime), "build": asdict(config.build), "webview2": asdict(config.webview2),
@@ -102,6 +109,8 @@ def _launch(config, plan, app, profile, loader, *, verify=False, inbox=None):
                         "desktop": getattr(host, "actual_desktop", "windows")}
             if inbox is not None:
                 host.activation = inbox
+                if notifications_enabled(config):
+                    inbox.notifications = app.plugin("notifications")
             plugins.notify("app_ready", host.handle, profile)
             host.serve()
 
@@ -149,7 +158,13 @@ def installed_main(bundle):
             return 0
         manifest = json.loads((bundle / "manifest.json").read_text(encoding="utf-8"))
         config = ProjectConfig.load(bundle / "app", mode=manifest["mode"])
-        events = parse_open(config, sys.argv[2:]) if external else []
+        if external and sys.argv[2:3] == ["notification"]:
+            if not notifications_enabled(config) or len(sys.argv) != 4 or sys.platform != "win32":
+                return 10
+            from serpens_notifications import claim
+            events = [claim(config, sys.argv[3])]
+        else:
+            events = parse_open(config, sys.argv[2:]) if external else []
         if external and sys.platform != "win32":
             return 10
         if not args.doctor and not args.verify and sys.platform == "win32" and (

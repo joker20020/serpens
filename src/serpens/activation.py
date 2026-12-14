@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from pathlib import Path, PureWindowsPath
 import hashlib
+import logging
 import os
 import re
 import sqlite3
@@ -160,6 +161,7 @@ class Inbox:
         self.lock = None
         self.sent = {}
         self.restored = set()
+        self.notifications = None
         self.last = 0
         self.next_prune = 0
         database = ":memory:"
@@ -251,44 +253,85 @@ class Inbox:
         if now - self.last < 0.05:
             return
         self.last = now
-        window = host.windows.get(self.options.window)
-        if window is None or not window.ready:
-            return
-        session = window.session
         pending = self.pending(now)
         live = {e["requestId"] for e in pending}
         self.restored.intersection_update(live)
-        if self.options.restore and live - self.restored:
-            window.activate()
-            self.restored.update(live)
-        for key, (sid, ids) in tuple(self.sent.items()):
+        for key, (session, ids) in tuple(self.sent.items()):
             if key not in live:
-                if sid == session.id:
-                    for event in ids:
-                        session.unacknowledged_events.pop(event, None)
-                        session.event_receipts.pop(event, None)
+                for event in ids:
+                    session.unacknowledged_events.pop(event, None)
+                    session.event_receipts.pop(event, None)
                 self.ack(key)
         for item in pending:
             key = item["requestId"]
-            sid, ids = self.sent.get(key, (None, ()))
-            if sid == session.id and any(i in session.unacknowledged_events for i in ids):
+            notification = item["kind"] == "notification"
+            window = host.windows.get(self.options.window)
+            if notification:
+                if self.notifications is None:
+                    self.ack(key)
+                    continue
+                if window is None:
+                    window = host.windows.get(self.notifications.settings.fallback)
+            if window is None or not window.ready:
                 continue
+            session = window.session
+            sent_to, ids = self.sent.get(key, (None, ()))
+            if sent_to is session and any(i in session.unacknowledged_events for i in ids):
+                continue
+            if notification:
+                topic = "notifications.action"
+                callback = self.notifications.action_handler(item["route"])
+                if callback is None and not self._subscribed(session, topic, item["route"]):
+                    continue
+                try:
+                    payload = self.notifications.resolve(item)
+                except (sqlite3.Error, OSError):
+                    logging.getLogger(__name__).warning("Notification storage unavailable")
+                    self.ack(key)
+                    continue
+                if payload is None:
+                    self.ack(key)
+                    continue
+            else:
+                topic = "serpens.activation." + item["kind"]
+                payload = item
+            if notification and callback is not None:
+                # The trusted application decides which window, if any, to restore.
+                self._received(item)
+                try:
+                    callback(payload)
+                except Exception:
+                    logging.getLogger(__name__).exception("Notification action handler failed")
+                continue
+            if self.options.restore and key not in self.restored:
+                window.activate()
+                self.restored.add(key)
             if item["kind"] == "focus":
                 self.ack(key)
                 continue
-            topic = "serpens.activation." + item["kind"]
-            if topic not in session.topics or (topic, item["route"]) not in session.subscriptions.values():
-                continue
-            try:
-                _, route, _ = _match(host.config, item["kind"], item["value"])
-                if route != item["route"]:
-                    raise ValueError("Unexpected route")
-            except (ValueError, OSError):
-                self.ack(key)
-                continue
-            messages = session.events(topic, item)
+            if not notification:
+                if not self._subscribed(session, topic, item["route"]):
+                    continue
+                try:
+                    _, route, _ = _match(host.config, item["kind"], item["value"])
+                    if route != item["route"]:
+                        raise ValueError("Unexpected route")
+                except (ValueError, OSError):
+                    self.ack(key)
+                    continue
+            messages = session.events(topic, payload)
             if messages:
-                self.sent[key] = session.id, [m["event_id"] for m in messages]
+                self.sent[key] = session, [m["event_id"] for m in messages]
                 for message in messages:
-                    session.event_receipts[message["event_id"]] = lambda k=key: self.ack(k)
+                    session.event_receipts[message["event_id"]] = lambda event=item: self._received(event)
                     window.send(message)
+
+    @staticmethod
+    def _subscribed(session, topic, route):
+        return (topic in session.topics and (topic, route) in session.subscriptions.values()
+                and session.authority.allows(session.peer, session.topics[topic].permission, route))
+
+    def _received(self, item):
+        self.ack(item["requestId"])
+        if item["kind"] == "notification":
+            self.notifications.finish(item)

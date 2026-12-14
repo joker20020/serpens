@@ -39,7 +39,7 @@ OPEN = URL + "\\" + COMMAND, ""
 def setup(bundle, extension="memo", scheme="sp-test"):
     build = SimpleNamespace(file_associations=[FileType("note", (extension,), "Note", icon="icon.ico")],
                             protocols=[Protocol("open", (scheme,), ("open",), ("/",))])
-    return _model(SimpleNamespace(package_id="demo", title="Demo", build=build), bundle)
+    return _model(SimpleNamespace(package_id="demo", title="Demo", build=build, plugins=()), bundle)
 
 
 def test_upgrade_changes_only_managed_entries(tmp_path):

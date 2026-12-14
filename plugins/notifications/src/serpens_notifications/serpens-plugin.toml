@@ -1,0 +1,46 @@
+id = "notifications"
+plugin_api = 1
+command_api = 1
+platforms = ["windows"]
+
+[commands."notifications.status"]
+input = { type = "object", properties = { category = { type = "string" } }, required = ["category"], additionalProperties = false }
+output = { type = "object", properties = { state = { type = "string" }, code = { type = "string" } }, required = ["state", "code"], additionalProperties = false }
+
+[permissions."notifications:status"]
+commands = ["notifications.status"]
+scope = { kind = "exact-set", argument = "category" }
+
+[commands."notifications.request"]
+input = { type = "object", properties = { category = { type = "string" } }, required = ["category"], additionalProperties = false }
+output = { type = "object", properties = { state = { type = "string" }, code = { type = "string" } }, required = ["state", "code"], additionalProperties = false }
+
+[permissions."notifications:request"]
+commands = ["notifications.request"]
+scope = { kind = "exact-set", argument = "category" }
+
+[commands."notifications.send"]
+input = { type = "object", properties = { category = { type = "string" }, id = { type = "string" }, title = { type = "string" }, body = { type = "string" }, icon = { type = "string" }, action = { type = "string" } }, required = ["category", "id", "title", "body", "icon", "action"], additionalProperties = false }
+output = { type = "object", properties = { state = { type = "string" }, code = { type = "string" } }, required = ["state", "code"], additionalProperties = false }
+
+[permissions."notifications:send"]
+commands = ["notifications.send"]
+scope = { kind = "exact-set", argument = "category" }
+
+[commands."notifications.cancel"]
+input = { type = "object", properties = { category = { type = "string" }, id = { type = "string" } }, required = ["category", "id"], additionalProperties = false }
+output = { type = "object", properties = { state = { type = "string" }, code = { type = "string" } }, required = ["state", "code"], additionalProperties = false }
+
+[permissions."notifications:cancel"]
+commands = ["notifications.cancel"]
+scope = { kind = "exact-set", argument = "category" }
+
+[events."notifications.action"]
+payload = { type = "object", properties = { category = { type = "string" }, id = { type = "string" }, action = { type = "string" }, requestId = { type = "string" } }, required = ["category", "id", "action", "requestId"], additionalProperties = false }
+
+[events."notifications.closed"]
+payload = { type = "object", properties = { category = { type = "string" }, id = { type = "string" }, reason = { type = "string" } }, required = ["category", "id", "reason"], additionalProperties = false }
+
+[permissions."notifications:listen"]
+events = ["notifications.action", "notifications.closed"]
+scope = { kind = "exact-set", argument = "category" }

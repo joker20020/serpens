@@ -9,6 +9,7 @@ import sys
 
 from serpens.activation import declarations
 from serpens.config import ProjectConfig
+from serpens.notification_identity import identity, scheme as notification_scheme
 
 
 CLASSES = r"Software\Classes"
@@ -19,6 +20,7 @@ COMMAND = r"shell\open\command"
 
 def _model(config, bundle):
     return json.loads(json.dumps({
+        "notification": identity(config),
         "payload": bundle.name, "name": config.title or config.package_id,
         "files": [asdict(f) for f in config.build.file_associations],
         "protocols": [asdict(p) for p in config.build.protocols],
@@ -33,7 +35,8 @@ def _entries(package, directory, model):
         raise ValueError("Invalid installation receipt")
     files = [{k: v for k, v in item.items() if v is not None} for item in model["files"]]
     files, protocols = declarations(files, model["protocols"], None)
-    if not (files or protocols):
+    notification = model.get("notification")
+    if not (files or protocols or notification):
         return {}
     bundle = directory / model["payload"]
     app = "Serpens." + package
@@ -47,7 +50,7 @@ def _entries(package, directory, model):
             (base, ""): label, (base, "SerpensOwner"): str(bundle),
             (base + "\\" + COMMAND, ""): command,
         }
-        if kind == "url":
+        if kind in ("url", "notification"):
             values[base, "URL Protocol"] = ""
         if icon:
             values[base + r"\DefaultIcon", ""] = f'"{bundle / "app" / icon}",0'
@@ -69,6 +72,24 @@ def _entries(package, directory, model):
         for scheme in item.schemes:
             handler(scheme, label, "url")
             values[capabilities + r"\URLAssociations", scheme] = prog
+    if notification:
+        identifier = notification["id"]
+        icon = Path(notification["icon"])
+        if (not re.fullmatch(r"[A-Za-z][\w.-]{0,127}", identifier, re.ASCII)
+                or icon.anchor or ".." in icon.parts or icon.suffix.lower() != ".png"):
+            raise ValueError("Invalid notification identity")
+        scheme = notification_scheme(identifier)
+        if CLASSES + "\\" + scheme in result:
+            raise ValueError("Reserved notification scheme")
+        handler(scheme, "URL:" + model["name"], "notification")
+        key = rf"{CLASSES}\AppUserModelId\{identifier}"
+        result[key] = {
+            (key, "DisplayName"): model["name"],
+            (key, "IconUri"): str(bundle / "app" / icon),
+            (key, "SerpensOwner"): str(bundle),
+        }
+    if not (files or protocols):
+        return result
     result[capabilities] = {
         (REGISTERED, app): capabilities,
         (capabilities, "ApplicationName"): model["name"],

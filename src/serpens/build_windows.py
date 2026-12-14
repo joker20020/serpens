@@ -15,14 +15,14 @@ from serpens.windows_pages import literal as _literal
 
 
 def _script(bundle, target, package_id, version, payload, *, title=None, icon=None, settings=BuildSettings(),
-            licenses=None):
+            licenses=None, notifications=False):
     if settings.license and licenses is None:
         raise ValueError("Missing prepared installer license data")
     files = _literal(bundle / "*")
     output = _literal(target)
     name = _literal(title or package_id)
     registration = rf"Software\Microsoft\Windows\CurrentVersion\Uninstall\{package_id}"
-    integrations = int(bool(settings.file_associations or settings.protocols))
+    integrations = int(bool(settings.file_associations or settings.protocols or notifications))
     options = settings.installer
     required = licenses and licenses["require_acceptance"]
     language = pages.select_language(options, licenses)
@@ -362,7 +362,7 @@ SectionEnd
 
 def build_installer(bundle: Path, output: Path, package_id: str, version: str, *,
                     title: str | None = None, icon: Path | None = None,
-                    settings: BuildSettings = BuildSettings()) -> Path:
+                    settings: BuildSettings = BuildSettings(), notifications=False) -> Path:
     if not re.fullmatch(r"[a-z][a-z0-9-]+", package_id) or not re.fullmatch(r"\d+\.\d+\.\d+", version):
         raise ValueError("Invalid installer name or version")
     configured = os.getenv("SERPENS_MAKENSIS")
@@ -383,7 +383,7 @@ def build_installer(bundle: Path, output: Path, package_id: str, version: str, *
         script = temporary / "install.nsi"
         licenses = pages.prepare_licenses(bundle / "app", settings, version, temporary)
         script.write_text(_script(bundle, target, package_id, version, f"payload-{token}", title=title, icon=icon,
-                                  settings=settings, licenses=licenses),
+                                  settings=settings, licenses=licenses, notifications=notifications),
                           encoding="utf-8-sig")
         subprocess.run([str(compiler), "/V2", str(script)], env=environment, check=True, timeout=settings.nsis_timeout_seconds)
         sidecar = output.with_suffix(".licenses.json")
