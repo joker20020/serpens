@@ -13,13 +13,29 @@ def windows_install(config, path):
     bundle = config.root.parent
     if not re.fullmatch(r"payload-[0-9a-f]{16}", bundle.name):
         raise OSError("Updates require an installed Windows application")
-    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, registration) as key:
-        active = Path(winreg.QueryValueEx(key, "BundleDirectory")[0]).resolve()
-        version = winreg.QueryValueEx(key, "DisplayVersion")[0]
-    if active != bundle or version != config.version:
-        raise OSError("This application is no longer the active installation")
-    subprocess.Popen([str(path), "/S", f"/SERPENS-FROM={bundle.name}", f"/SERPENS-PID={os.getpid()}"],
-                     cwd=path.parent)
+    matches = []
+    for hive, scope in ((winreg.HKEY_CURRENT_USER, "currentUser"), (winreg.HKEY_LOCAL_MACHINE, "perMachine")):
+        try:
+            handle = winreg.OpenKey(hive, registration, 0, winreg.KEY_READ | winreg.KEY_WOW64_64KEY)
+        except FileNotFoundError:
+            continue
+        with handle as key:
+            active = Path(winreg.QueryValueEx(key, "BundleDirectory")[0]).resolve()
+            version = winreg.QueryValueEx(key, "DisplayVersion")[0]
+            try:
+                recorded = winreg.QueryValueEx(key, "InstallScope")[0]
+            except FileNotFoundError:
+                recorded = "currentUser"  # Older releases installed only under HKCU.
+            if active != bundle or version != config.version or recorded != scope:
+                raise OSError("This application is no longer the active installation")
+            matches.append(scope)
+    if len(matches) != 1:
+        raise OSError("Expected one active Windows installation")
+    scope = matches[0]
+    # Machine updates must allow the installer to request interactive elevation.
+    flags = ["/S"] if scope == "currentUser" else []
+    subprocess.Popen([str(path), *flags, f"/SERPENS-SCOPE={scope}", f"/SERPENS-FROM={bundle.name}",
+                      f"/SERPENS-PID={os.getpid()}"], cwd=path.parent)
 
 
 def linux_install(config, path, release, settings):

@@ -1,0 +1,38 @@
+name: Windows installer acceptance
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/serpens/**"
+      - "plugins/updater/**"
+      - "tests/contracts/**"
+      - ".github/workflows/windows-installer.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+        with:
+          version: latest-known
+      - name: Prepare NSIS and Python
+        run: |
+          choco install nsis -y --no-progress
+          if ($LASTEXITCODE) { exit 1 }
+          uv sync --locked --python 3.12
+      - name: Install, repair, upgrade, roll back and uninstall in both scopes
+        env:
+          SERPENS_TEST_INSTALL: "1"
+          SERPENS_TEST_MACHINE_INSTALL: "1"
+        run: |
+          $env:SERPENS_MAKENSIS = (Resolve-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe").Path
+          .venv/Scripts/python.exe -m pytest tests/contracts/test_installer_options.py tests/contracts/test_installer_lifecycle.py tests/contracts/test_windows_installer.py tests/contracts/test_windows_update_scope.py -vv
