@@ -14,7 +14,7 @@ from threading import Event
 import time
 import uuid
 
-from serpens.app import AppHandle, UiQueue, WindowHandle, tray_menu
+from serpens.app import AppHandle, UiQueue, WindowHandle, run_tray_action, show_tray_window, tray_menu
 from serpens.config import DEFAULT_STARTUP_TIMEOUT_MS, ProjectConfig
 from serpens.ipc.authority import Authority, Peer
 from serpens.ipc.protocol import Session
@@ -236,7 +236,8 @@ class WindowsApp:
             time.sleep(self.config.runtime.ui_idle_ms / 1000)
 
     def serve(self):
-        self.wait(lambda: self.quit_requested.is_set() or not self.windows, "application exit", timeout=None)
+        self.wait(lambda: self.quit_requested.is_set() or not (self.windows.keys() - {self.config.tray.menu_window}),
+                  "application exit", timeout=None)
 
     def notify_plugins(self, hook, *args):
         return self.plugins is None or self.plugins.notify(hook, *args)
@@ -284,26 +285,32 @@ class Window:
         self.controller_aborted = False
         self.tray = None
         title = app.config.window_title(label)
-        self.hwnd = create_window(title, app.config.width, app.config.height)
+        self.is_menu = label == app.config.tray.menu_window
+        self.menu_focused = False
+        width, height, decorations = app.config.window_geometry(label)
+        self.hwnd = create_window(title, width, height)
         c.set_last_error(0)
         previous = set_window_data(self.hwnd, GWLP_USERDATA, id(self))
         if previous == 0 and c.get_last_error():
             error = c.WinError(c.get_last_error())
             destroy_window(self.hwnd)
             raise error
-        if not app.config.decorations:
+        if not decorations:
             try:
                 win32.set_decorations(self.hwnd, False)
             except Exception:
                 destroy_window(self.hwnd)
                 raise
         set_window_icons(self.hwnd, app.window_icons)
-        if app.visible:
+        if self.is_menu:
+            win32.configure_menu_window(self.hwnd)
+        if app.visible and not self.is_menu:
             if app.config.minimize_to_tray and label == app.config.windows[0]:
                 from .win32_tray import TrayWindow
 
                 icon = app.window_icons[0] if app.window_icons else None
-                self.tray = TrayWindow(self.hwnd, title, icon, tray_menu(self))
+                self.tray = TrayWindow(self.hwnd, title, icon, tray_menu(self),
+                                       lambda x, y: show_tray_window(app, x, y))
             show_window(self.hwnd, 5)  # SW_SHOW
 
     @property
@@ -364,7 +371,22 @@ class Window:
         else:
             self.navigate()
 
+    def present_menu(self, x, y):
+        from .win32_tray import set_foreground
+        if not win32.position_menu(self.hwnd, x, y):
+            return False
+        show_window(self.hwnd, 5)
+        set_foreground(self.hwnd)
+        self.menu_focused = win32.foreground_window() == self.hwnd
+        return True
+
     def update_bounds(self):
+        if self.is_menu and win32.is_visible(self.hwnd):
+            if win32.foreground_window() == self.hwnd:
+                self.menu_focused = True
+            elif self.menu_focused:
+                self.menu_focused = False
+                show_window(self.hwnd, 0)
         if self.controller is None:
             return
         rectangle = w.RECT()
@@ -394,6 +416,8 @@ class Window:
 
     def control(self, action, value):
         hwnd = self.hwnd
+        if action == "tray":
+            return run_tray_action(self, value)
         if action == "title":
             text = c.create_unicode_buffer(win32.text_length(hwnd) + 1)
             win32.get_window_text(hwnd, text, len(text))

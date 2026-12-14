@@ -10,7 +10,7 @@ import Foundation as F
 import objc
 import WebKit as WK
 
-from serpens.app import tray_menu
+from serpens.app import run_tray_action, show_tray_window, tray_menu
 from serpens.runtime import Runtime
 
 from .webkit import HOST_WORLD, SCHEME, WebKitHost, WebKitSession, webkit_resource
@@ -158,6 +158,14 @@ class SerpensDelegate(F.NSObject, protocols=[
         if window.tray_enabled:
             window.minimize_to_tray()
 
+    def windowDidResignKey_(self, notification):
+        if self.owner.is_menu:
+            self.owner.widget.orderOut_(None)
+
+    def trayClicked_(self, sender):
+        if not show_tray_window(self.owner.app):
+            self.owner.restore_from_tray()
+
     def traySelected_(self, item):
         self.owner.menu[item.tag()][1]()
 
@@ -194,9 +202,11 @@ class Window(WebKitSession):
             script = WK.WKUserScript.alloc().initWithSource_injectionTime_forMainFrameOnly_inContentWorld_(
                 f"{app.bridge}({args});", WK.WKUserScriptInjectionTimeAtDocumentStart, False, world)
             self.manager.addUserScript_(script)
-        rect = F.NSMakeRect(0, 0, app.config.width, app.config.height)
+        self.is_menu = label == app.config.tray.menu_window
+        width, height, decorations = app.config.window_geometry(label)
+        rect = F.NSMakeRect(0, 0, width, height)
         self.widget = SerpensWindow.alloc().initWithContentRect_styleMask_backing_defer_(
-            rect, self.style(app.config.decorations), NS.NSBackingStoreBuffered, False)
+            rect, self.style(decorations), NS.NSBackingStoreBuffered, False)
         self.widget.setReleasedWhenClosed_(False)
         self.widget.setDelegate_(self.delegate)
         self.widget.setTitle_(app.config.window_title(label))
@@ -216,7 +226,7 @@ class Window(WebKitSession):
         return self.session is not None and self.session.ready
 
     def start(self):
-        if self.app.visible:
+        if self.app.visible and not self.is_menu:
             self.widget.makeKeyAndOrderFront_(None)
         url = F.NSURL.URLWithString_(self.origins.app_url)
         self.view.loadRequest_(F.NSURLRequest.requestWithURL_(url))
@@ -232,8 +242,29 @@ class Window(WebKitSession):
             item = menu.addItemWithTitle_action_keyEquivalent_(label, "traySelected:", "")
             item.setTarget_(self.delegate)
             item.setTag_(index)
-        self.tray.setMenu_(menu)
+        if self.app.config.tray.menu_window:
+            button = self.tray.button()
+            button.setTarget_(self.delegate)
+            button.setAction_("trayClicked:")
+            button.sendActionOn_(NS.NSEventMaskLeftMouseUp | NS.NSEventMaskRightMouseUp)
+        else:
+            self.tray.setMenu_(menu)
         self.widget.orderOut_(None)
+
+    def present_menu(self, x, y):
+        pointer = NS.NSEvent.mouseLocation()
+        bounds = self.widget.frame()
+        for screen in NS.NSScreen.screens():
+            if F.NSPointInRect(pointer, screen.frame()):
+                work = screen.visibleFrame()
+                left = max(work.origin.x, min(pointer.x, F.NSMaxX(work) - bounds.size.width))
+                top = max(work.origin.y + bounds.size.height, min(pointer.y, F.NSMaxY(work)))
+                self.widget.setFrameTopLeftPoint_((left, top))
+                break
+        self.widget.setLevel_(NS.NSPopUpMenuWindowLevel)
+        self.app.native.activateIgnoringOtherApps_(True)
+        self.widget.makeKeyAndOrderFront_(None)
+        return True
 
     def restore_from_tray(self):
         self.remove_tray()
@@ -248,6 +279,8 @@ class Window(WebKitSession):
 
     def control(self, action, value):
         widget = self.widget
+        if action == "tray":
+            return run_tray_action(self, value)
         if action == "set-title":
             return widget.setTitle_(value)
         if action == "set-decorations":

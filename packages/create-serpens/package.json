@@ -1,6 +1,6 @@
 {
   "name": "create-serpens",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Create a Serpens desktop application from the published Python templates",
   "type": "module",
   "bin": {

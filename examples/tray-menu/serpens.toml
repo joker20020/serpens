@@ -1,0 +1,21 @@
+[app]
+id = "tray-demo"
+title = "Serpens Tray"
+version = "0.1.0"
+entry = "app:create_app"
+verify = "app:verify_roundtrip"
+windows = ["main", "popup"]
+decorations = false
+minimize_to_tray = true
+
+[app.tray]
+menu_window = "popup"
+menu_width = 260
+menu_height = 168
+menu_label = "自定义菜单"
+open_label = "打开"
+exit_label = "退出"
+
+[app.icon]
+windows = "icons/serpens.ico"
+linux = "sdk/serpens.png"

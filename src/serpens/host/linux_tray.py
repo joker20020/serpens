@@ -1,4 +1,4 @@
-"""KDE StatusNotifierItem and its two-entry D-Bus menu."""
+"""KDE StatusNotifierItem and its D-Bus menu."""
 
 from itertools import count
 import os
@@ -81,10 +81,11 @@ def _icon_pixmap(GLib, filename):
 class StatusNotifierItem:
     """Own one registration on a private connection, released when the window returns."""
 
-    def __init__(self, Gio, GLib, app_id, title, icon, *, hide, unavailable, restore, menu, timeout_ms):
+    def __init__(self, Gio, GLib, app_id, title, icon, *, hide, unavailable, restore, menu, popup, timeout_ms):
         self.timeout_ms = timeout_ms
         self.Gio, self.GLib = Gio, GLib
         self.hide, self.unavailable, self.restore = hide, unavailable, restore
+        self.popup = popup
         self.actions = {index: action for index, (_, action) in enumerate(menu, 1)}
         self.name = f"org.kde.StatusNotifierItem-{os.getpid()}-{next(_instances)}"
         self.cancel = Gio.Cancellable.new()
@@ -227,6 +228,8 @@ class StatusNotifierItem:
         invocation.return_value(None)
         if self.active and method in ("Activate", "SecondaryActivate"):
             self.after_reply(self.restore)
+        elif self.active and method == "ContextMenu":
+            self.after_reply(self.popup)
 
     def selected_properties(self, item_id, names):
         return {name: value for name, value in self.menu_items[item_id].items()

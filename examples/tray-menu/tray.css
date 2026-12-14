@@ -1,0 +1,8 @@
+body { margin: 0; background: #142432; color: #f3f8fb; font: 15px system-ui, sans-serif; }
+#app { display: grid; gap: 8px; padding: 24px; }
+#app.popup { padding: 10px; gap: 4px; }
+header { user-select: none; padding: 12px 0 20px; cursor: move; }
+button { border: 0; border-radius: 6px; background: #203748; padding: 9px 12px;
+  text-align: left; color: inherit; font: inherit; }
+button:hover, button:focus-visible { background: #a3eed0; color: #112c28; outline: none; }
+output { color: #ffc1a9; }

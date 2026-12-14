@@ -1,0 +1,25 @@
+[[capabilities]]
+windows = ["main"]
+platforms = ["windows", "linux", "macos"]
+origin = "app"
+
+[[capabilities.grants]]
+permission = "app:ping"
+allow = ["desktop"]
+
+[[capabilities.grants]]
+permission = "serpens:window-control"
+allow = ["label", "start-dragging", "minimize", "toggle-maximize", "close"]
+
+[[capabilities]]
+windows = ["popup"]
+platforms = ["windows", "linux", "macos"]
+origin = "app"
+
+[[capabilities.grants]]
+permission = "serpens:window-control"
+allow = ["label"]
+
+[[capabilities.grants]]
+permission = "serpens:tray-action"
+allow = ["open", "dismiss", "exit"]

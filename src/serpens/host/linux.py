@@ -6,7 +6,7 @@ from pathlib import Path
 import secrets
 from urllib.parse import urlsplit
 
-from serpens.app import tray_menu
+from serpens.app import run_tray_action, show_tray_window, tray_menu
 from serpens.runtime import Runtime
 
 from .linux_tray import StatusNotifierItem
@@ -150,9 +150,13 @@ class Window(WebKitSession):
         self.listen(self.view, "web-process-terminated", self.renderer_failed)
         self.listen(self.view, "permission-request", self.deny_permission, True)
         self.listen(self.view, "context-menu", lambda *_: True, True)
-        self.widget = app.Gtk.Window(title=app.config.window_title(label), default_width=app.config.width,
-                                     default_height=app.config.height)
-        self.widget.set_decorated(app.config.decorations)
+        self.is_menu = label == app.config.tray.menu_window
+        width, height, decorations = app.config.window_geometry(label)
+        self.widget = app.Gtk.Window(title=app.config.window_title(label), default_width=width, default_height=height)
+        self.widget.set_decorated(decorations)
+        if self.is_menu:
+            self.widget.set_resizable(False)
+            self.listen(self.widget, "notify::is-active", self.menu_focus_changed)
         self.widget.set_child(self.view)
         if app.config.minimize_to_tray and label == app.config.windows[0]:
             self.add_tray_minimize_button()
@@ -177,9 +181,18 @@ class Window(WebKitSession):
         self.events.append((source, source.connect(signal, dispatch)))
 
     def start(self):
-        if self.app.visible:
+        if self.app.visible and not self.is_menu:
             self.widget.present()
         self.view.load_uri(self.origins.app_url)
+
+    def menu_focus_changed(self, widget, *_):
+        if not widget.is_active():
+            widget.set_visible(False)
+
+    def present_menu(self, x, y):
+        # The compositor chooses placement on Wayland.
+        self.widget.present()
+        return True
 
     def add_tray_minimize_button(self):
         header = self.app.Gtk.HeaderBar.new()
@@ -203,6 +216,7 @@ class Window(WebKitSession):
         self.tray = StatusNotifierItem(
             self.app.Gio, self.app.GLib, config.package_id, self.widget.get_title(), config.linux_icon,
             hide=self.widget.hide, unavailable=self.tray_unavailable, restore=self.restore_from_tray,
+            popup=lambda: show_tray_window(self.app),
             menu=tray_menu(self), timeout_ms=config.runtime.tray_registration_timeout_ms,
         )
         self.tray.start()
@@ -281,6 +295,8 @@ class Window(WebKitSession):
 
     def control(self, action, value):
         widget = self.widget
+        if action == "tray":
+            return run_tray_action(self, value)
         if action == "set-title":
             return widget.set_title(value)
         if action == "set-decorations":

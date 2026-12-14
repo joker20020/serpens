@@ -187,6 +187,36 @@ def test_virtual_host_rendering_uses_exact_origins_in_one_pass():
     )
 
 
+@pytest.mark.parametrize("option", [
+    'menu_window = "main"', 'menu_window = "missing"', 'menu_width = 0',
+    'menu_height = true', 'menu_label = ""', 'menu_window = 42',
+])
+def test_tray_rejects_invalid_popup(tmp_path, option):
+    (tmp_path / "serpens.toml").write_text("[app]\nminimize_to_tray = true\n[app.tray]\n" + option)
+    with pytest.raises(ValueError, match="app.tray"):
+        ProjectConfig.load(tmp_path)
+
+
+def test_sample_tray_capabilities_are_separate(tmp_path):
+    from shutil import copyfile
+    from serpens.scaffold import create_project
+
+    sample = Path(__file__).parents[2] / "examples/tray-menu"
+    desktop = create_project(tmp_path / "tray-demo", template="vue", desktop_only=False,
+                             framework_wheel=None, npm_cli=None) / "src-serpens"
+    for name in ("serpens.toml", "capabilities.toml"):
+        copyfile(sample / name, desktop / name)
+    config = ProjectConfig.load(desktop)
+    assert config.window_geometry("popup") == (260, 168, False)
+    auth = Authority.load(config.authority, windows=set(config.windows))
+    for platform in ("windows", "linux", "macos"):
+        popup = Peer("popup", platform, "app")
+        main = Peer("main", platform, "app")
+        assert auth.allows(popup, "serpens:tray-action", "open")
+        assert not auth.allows(main, "serpens:tray-action", "exit")
+        assert not auth.allows(popup, "app:ping", "desktop")
+
+
 def test_tray_labels_actions_and_window_config(tmp_path):
     from serpens import App
 

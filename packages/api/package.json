@@ -1,6 +1,6 @@
 {
   "name": "@serpens-app/api",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Typed desktop IPC, events and path APIs for Serpens applications",
   "type": "module",
   "sideEffects": false,
@@ -10,6 +10,7 @@
     ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" },
     "./core": { "types": "./dist/core.d.ts", "import": "./dist/core.js" },
     "./app": { "types": "./dist/app.d.ts", "import": "./dist/app.js" },
+    "./tray": { "types": "./dist/tray.d.ts", "import": "./dist/tray.js" },
     "./window": { "types": "./dist/window.d.ts", "import": "./dist/window.js" },
     "./event": { "types": "./dist/event.d.ts", "import": "./dist/event.js" },
     "./path": { "types": "./dist/path.d.ts", "import": "./dist/path.js" }

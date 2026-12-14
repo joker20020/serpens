@@ -19,11 +19,13 @@ test("window operations use only the current session and typed app getters", asy
   await current.setDecorations(false);
   await current.toggleMaximize();
   await current.setTitle("Test");
+  await api.tray.restoreMainWindow();
   assert.deepEqual(calls, [
     ["serpens.app.info", { field: "version" }],
     ["serpens.window.control", { action: "set-decorations", value: "false" }],
     ["serpens.window.control", { action: "toggle-maximize", value: "" }],
     ["serpens.window.control", { action: "set-title", value: "Test" }],
+    ["serpens.tray.action", { action: "open" }],
   ]);
 });
 

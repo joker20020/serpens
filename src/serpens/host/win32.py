@@ -132,6 +132,39 @@ def _register_host_window():
     return instance
 
 
+class MonitorInfo(c.Structure):
+    _fields_ = [("size", w.DWORD), ("monitor", w.RECT), ("work", w.RECT), ("flags", w.DWORD)]
+
+
+foreground_window = api(user, "GetForegroundWindow", w.HWND)
+monitor_from_point = api(user, "MonitorFromPoint", w.HANDLE, w.POINT, w.DWORD)
+monitor_info = api(user, "GetMonitorInfoW", w.BOOL, w.HANDLE, PTR(MonitorInfo))
+
+
+def configure_menu_window(hwnd):
+    style = get_window_data(hwnd, -20)  # GWL_EXSTYLE
+    set_window_data(hwnd, -20, style | 0x80)  # WS_EX_TOOLWINDOW
+
+
+def position_menu(hwnd, x, y):
+    point = w.POINT(x or 0, y or 0)
+    if (x is None or y is None or x == y == -1) and not get_cursor(c.byref(point)):
+        return False
+    monitor = monitor_from_point(point, 2)  # MONITOR_DEFAULTTONEAREST
+    info = MonitorInfo(size=c.sizeof(MonitorInfo))
+    bounds = w.RECT()
+    if not monitor_info(monitor, c.byref(info)) or not window_rect(hwnd, c.byref(bounds)):
+        return False
+    work = info.work
+    width = min(bounds.right - bounds.left, work.right - work.left)
+    height = min(bounds.bottom - bounds.top, work.bottom - work.top)
+    left = max(work.left, min(point.x, work.right - width))
+    top = max(work.top, min(point.y - height, work.bottom - height))
+    if point.y - height < work.top:
+        top = max(work.top, min(point.y, work.bottom - height))
+    return bool(set_window_pos(hwnd, -1, left, top, width, height, SWP_NOACTIVATE))  # HWND_TOPMOST
+
+
 def set_decorations(hwnd, enabled):
     current = get_window_data(hwnd, GWL_STYLE) & 0xffffffff
     style = current & ~(WS_OVERLAPPEDWINDOW | WS_POPUP)

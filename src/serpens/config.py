@@ -124,12 +124,19 @@ class BuildSettings:
 class TraySettings:
     open_label: str = "Open"
     exit_label: str = "Exit"
+    menu_label: str = "Menu"
+    menu_window: str | None = None
+    menu_width: int = 260
+    menu_height: int = 160
 
     @classmethod
     def load(cls, table):
-        if not isinstance(table, dict) or table.keys() - {"open_label", "exit_label"}:
+        if not isinstance(table, dict) or table.keys() - {item.name for item in fields(cls)}:
             raise ValueError("Invalid app.tray setting")
-        for value in table.values():
+        for name, value in table.items():
+            if name in {"menu_width", "menu_height"}:
+                _positive_int(table, name, getattr(cls, name), "app.tray", maximum=32767)
+                continue
             if not isinstance(value, str) or not value.strip() or any(ord(c) < 32 for c in value):
                 raise ValueError("app.tray labels must be nonempty single lines")
         return cls(**table)
@@ -181,6 +188,11 @@ class ProjectConfig:
         return (self.origins != DEFAULT_ORIGINS
                 or self.runtime.request_timeout_ms != RuntimeSettings.request_timeout_ms
                 or self.runtime.startup_notice_ms != RuntimeSettings.startup_notice_ms)
+
+    def window_geometry(self, label):
+        if label == self.tray.menu_window:
+            return self.tray.menu_width, self.tray.menu_height, False
+        return self.width, self.height, self.decorations
 
     def window_title(self, label: str) -> str:
         return self.title or f"Serpens · {label}"
@@ -236,6 +248,9 @@ class ProjectConfig:
         minimize_to_tray = app.get("minimize_to_tray", False)
         if not isinstance(minimize_to_tray, bool):
             raise ValueError("app.minimize_to_tray must be a boolean")
+        tray = TraySettings.load(app.get("tray", {}))
+        if tray.menu_window is not None and (not minimize_to_tray or tray.menu_window not in windows[1:]):
+            raise ValueError("app.tray.menu_window requires minimize_to_tray and a secondary window")
         decorations = app.get("decorations", True)
         if not isinstance(decorations, bool):
             raise ValueError("app.decorations must be a boolean")
@@ -266,7 +281,7 @@ class ProjectConfig:
             title=title, windows_icon=_icon(root, icons, "windows", ".ico"),
             linux_icon=_icon(root, icons, "linux", ".png"),
             minimize_to_tray=minimize_to_tray, decorations=decorations,
-            tray=TraySettings.load(app.get("tray", {})),
+            tray=tray,
             width=_positive_int(app, "width", DEFAULT_WIDTH, maximum=32767),
             height=_positive_int(app, "height", DEFAULT_HEIGHT, maximum=32767),
             startup_timeout_ms=_positive_int(app, "startup_timeout_ms", DEFAULT_STARTUP_TIMEOUT_MS),

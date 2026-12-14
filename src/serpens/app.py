@@ -20,6 +20,7 @@ _PATH_COMMAND = "serpens.path.resolve"
 _PATH_PERMISSION = "serpens:path-resolve"
 _WINDOW_PERMISSION = "serpens:window-control"
 _APP_PERMISSION = "serpens:app-info"
+_TRAY_PERMISSION = "serpens:tray-action"
 _WINDOW_ACTIONS = frozenset({
     "is-decorated", "set-decorations", "is-maximized", "maximize", "unmaximize", "toggle-maximize",
     "minimize", "unminimize", "show", "hide", "is-visible", "set-focus", "start-dragging", "close",
@@ -28,7 +29,7 @@ _WINDOW_ACTIONS = frozenset({
 
 
 def _check_registration_permission(permission: str) -> None:
-    if permission in (_WINDOW_PERMISSION, _APP_PERMISSION):
+    if permission in (_WINDOW_PERMISSION, _APP_PERMISSION, _TRAY_PERMISSION):
         raise ValueError(f"{permission} is reserved for Serpens")
     if permission == _PATH_PERMISSION:
         raise ValueError(f"{_PATH_PERMISSION} is reserved for Serpens directory queries")
@@ -69,7 +70,7 @@ class App:
                 raise ValueError("The app already has paths for a different app.id")
             return
 
-        for name in (_PATH_COMMAND, "serpens.window.control", "serpens.app.info"):
+        for name in (_PATH_COMMAND, "serpens.window.control", "serpens.app.info", "serpens.tray.action"):
             if name in self.commands:
                 raise ValueError(f"Duplicate command {name}")
         for item in (*self.commands.values(), *self.topics.values()):
@@ -91,6 +92,18 @@ class App:
         self.commands["serpens.app.info"] = Command(_APP_PERMISSION, "field", {"field": str}, app_info)
         self.commands["serpens.window.control"] = Command(
             _WINDOW_PERMISSION, "action", {"action": str, "value": str}, _control_window, with_context=True,
+        )
+        async def tray_action(*, action, context):
+            context.check_cancelled()
+            window = context.window
+            if (not window or window.label != config.tray.menu_window
+                    or action not in {"open", "exit", "dismiss"}):
+                return None
+            await asyncio.wrap_future(window._dispatch("tray", action))
+            return True
+
+        self.commands["serpens.tray.action"] = Command(
+            _TRAY_PERMISSION, "action", {"action": str}, tray_action, with_context=True,
         )
         self._paths = paths
 
@@ -139,6 +152,26 @@ async def _control_window(*, context, action, value):
     return True if result is None else result
 
 
+def show_tray_window(app, x=None, y=None):
+    popup = app.windows.get(app.config.tray.menu_window)
+    if popup is None or popup.closed or not popup.ready:
+        return False
+    return popup.present_menu(x, y)
+
+
+def run_tray_action(popup, action):
+    app = popup.app
+    if popup.label != app.config.tray.menu_window:
+        raise ValueError("Only the designated tray window can send menu actions")
+    popup.control("hide", None)
+    if action == "open":
+        main = app.windows.get(app.config.windows[0])
+        if main:
+            main.restore_from_tray()
+    elif action == "exit":
+        app.handle.quit()
+
+
 def tray_menu(window):
     settings = window.app.config.tray
     entries = [(settings.open_label, window.restore_from_tray)]
@@ -152,6 +185,8 @@ def tray_menu(window):
                     logging.getLogger(__name__).exception("Tray item callback failed")
         return activate
 
+    if settings.menu_window:
+        entries.append((settings.menu_label, lambda: show_tray_window(window.app)))
     for label, handler in window.app.tray_items.values():
         entries.append((label, callback(handler)))
     entries.append((settings.exit_label, window.app.handle.quit))

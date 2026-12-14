@@ -60,9 +60,10 @@ post_message = api(user, "PostMessageW", w.BOOL, w.HWND, w.UINT, w.WPARAM, w.LPA
 
 
 class TrayWindow:
-    def __init__(self, hwnd, title, icon, menu):
+    def __init__(self, hwnd, title, icon, menu, popup):
         self.hwnd = hwnd
         self.menu = menu
+        self.popup = popup
         self.taskbar_created = register_message("TaskbarCreated")
         self.icon = NotifyIconData(
             size=c.sizeof(NotifyIconData), hwnd=hwnd, id=ICON_ID,
@@ -96,6 +97,8 @@ class TrayWindow:
             set_foreground(self.hwnd)
 
     def _show_menu(self, x, y):
+        if self.popup(x, y):
+            return
         menu = create_popup_menu()
         if not menu:
             return

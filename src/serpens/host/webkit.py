@@ -131,7 +131,8 @@ class WebKitHost:
             time.sleep(self.config.runtime.ui_idle_ms / 1000)
 
     def serve(self):
-        self.wait(lambda: self.quit_requested.is_set() or not self.windows, "application exit", timeout=None)
+        self.wait(lambda: self.quit_requested.is_set() or not (self.windows.keys() - {self.config.tray.menu_window}),
+                  "application exit", timeout=None)
 
     def emit(self, topic, payload):
         count = 0
