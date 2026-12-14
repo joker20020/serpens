@@ -18,7 +18,8 @@ from serpens.config import ProjectConfig
                     or os.getenv("SERPENS_TEST_INSTALL") != "1", reason="Opt in to Windows installation")
 @pytest.mark.parametrize("scope", ["currentUser", "perMachine"]
                          if os.getenv("SERPENS_TEST_MACHINE_INSTALL") == "1" else ["currentUser"])
-def test_silent_installer_lifecycle(tmp_path, scope):
+@pytest.mark.parametrize("language", ["en-US", "zh-CN"])
+def test_silent_installer_lifecycle(tmp_path, scope, language):
     import winreg
     import ctypes
 
@@ -82,10 +83,11 @@ SectionEnd
             subprocess.run(f'"{copy}" /S _?={destination}', check=True, timeout=35)
 
     setup = build("1.0.0")
-    lang = "/SERPENS-LANG=zh-CN"
+    lang = "/SERPENS-LANG=" + language
     user = "/SERPENS-SCOPE=currentUser"
     machine = "/SERPENS-SCOPE=perMachine"
-    digest = hashlib.sha256("许可".encode()).hexdigest()
+    license_path = root / ("中文.txt" if language == "zh-CN" else "terms.txt")
+    digest = hashlib.sha256(license_path.read_bytes()).hexdigest()
     accept = "/SERPENS-ACCEPT-LICENSE=" + digest
     try:
         install(expected=11)
@@ -99,7 +101,7 @@ SectionEnd
             read("BundleDirectory")
         assert not destination.exists()
         install(machine if system else user, lang, accept)
-        assert read("InstallerLanguage") == "zh-CN"
+        assert read("InstallerLanguage") == language
         assert read("InstallScope") == scope
         assert read("LicenseSHA256") == digest
         old = read("BundleDirectory")
@@ -107,7 +109,7 @@ SectionEnd
         install(user if system else machine, expected=12)
         install()
         assert read("BundleDirectory") == old
-        (root / "中文.txt").write_bytes(b"changed")
+        license_path.write_bytes(b"changed")
         setup = build("1.1.0")
         install(accept, expected=13)
         assert read("BundleDirectory") == old and read("LicenseSHA256") == digest
@@ -122,7 +124,7 @@ SectionEnd
         install(changed)
         assert read("DisplayVersion") == "1.1.0"
         assert read("LicenseVersion") == "1.1.0"
-        assert read("InstallerLanguage") == "zh-CN"
+        assert read("InstallerLanguage") == language
         assert not Path(old).exists()
         current = read("BundleDirectory")
         setup = build("1.2.0", exit_code=1)
