@@ -81,10 +81,11 @@ def _icon_pixmap(GLib, filename):
 class StatusNotifierItem:
     """Own one registration on a private connection, released when the window returns."""
 
-    def __init__(self, Gio, GLib, app_id, title, icon, *, hide, unavailable, restore, quit, timeout_ms):
+    def __init__(self, Gio, GLib, app_id, title, icon, *, hide, unavailable, restore, menu, timeout_ms):
         self.timeout_ms = timeout_ms
         self.Gio, self.GLib = Gio, GLib
-        self.hide, self.unavailable, self.restore, self.quit = hide, unavailable, restore, quit
+        self.hide, self.unavailable, self.restore = hide, unavailable, restore
+        self.actions = {index: action for index, (_, action) in enumerate(menu, 1)}
         self.name = f"org.kde.StatusNotifierItem-{os.getpid()}-{next(_instances)}"
         self.cancel = Gio.Cancellable.new()
         self.connection = self.watcher = self.owner = None
@@ -109,8 +110,7 @@ class StatusNotifierItem:
         }
         self.menu_items = {
             0: {"children-display": variant("s", "submenu")},
-            1: {"label": variant("s", "Open")},
-            2: {"label": variant("s", "Exit")},
+            **{index: {"label": variant("s", label)} for index, (label, _) in enumerate(menu, 1)},
         }
 
     def start(self):
@@ -242,7 +242,7 @@ class StatusNotifierItem:
                 invocation.return_dbus_error("org.freedesktop.DBus.Error.InvalidArgs", "Unknown menu item")
                 return
             children = [variant("(ia{sv}av)", (item_id, self.selected_properties(item_id, names), []))
-                        for item_id in (1, 2)] if parent == 0 and depth != 0 else []
+                        for item_id in self.actions] if parent == 0 and depth != 0 else []
             reply = variant("(u(ia{sv}av))", (1, (parent, self.selected_properties(parent, names), children)))
         elif method == "GetGroupProperties":
             ids, names = args
@@ -260,8 +260,8 @@ class StatusNotifierItem:
         else:
             events = args[0] if method == "EventGroup" else [args]
             for item, event, *_ in events:
-                if event == "clicked" and item in (1, 2):
-                    action = self.restore if item == 1 else self.quit
+                if event == "clicked" and item in self.actions:
+                    action = self.actions[item]
                     break
             reply = variant("(ai)", ([],)) if method == "EventGroup" else None
         invocation.return_value(reply)

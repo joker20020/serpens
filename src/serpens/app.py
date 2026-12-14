@@ -3,7 +3,9 @@
 from collections.abc import Callable, Mapping
 from concurrent.futures import Future
 from dataclasses import dataclass
+import asyncio
 import json
+import logging
 from pathlib import Path
 from queue import Empty, Full, Queue
 from threading import Lock
@@ -16,9 +18,18 @@ from serpens.worker import WorkerEntry
 
 _PATH_COMMAND = "serpens.path.resolve"
 _PATH_PERMISSION = "serpens:path-resolve"
+_WINDOW_PERMISSION = "serpens:window-control"
+_APP_PERMISSION = "serpens:app-info"
+_WINDOW_ACTIONS = frozenset({
+    "is-decorated", "set-decorations", "is-maximized", "maximize", "unmaximize", "toggle-maximize",
+    "minimize", "unminimize", "show", "hide", "is-visible", "set-focus", "start-dragging", "close",
+    "set-title", "title", "label",
+})
 
 
 def _check_registration_permission(permission: str) -> None:
+    if permission in (_WINDOW_PERMISSION, _APP_PERMISSION):
+        raise ValueError(f"{permission} is reserved for Serpens")
     if permission == _PATH_PERMISSION:
         raise ValueError(f"{_PATH_PERMISSION} is reserved for Serpens directory queries")
 
@@ -29,6 +40,7 @@ class App:
         self.topics: dict[str, Topic] = {}
         self.state: dict = {}
         self._paths: AppPaths | None = None
+        self.tray_items: dict[str, tuple[str, Callable]] = {}
 
     @property
     def paths(self) -> AppPaths:
@@ -36,14 +48,30 @@ class App:
             raise RuntimeError("App.paths is available after project loading. Use AppPaths(app_id) during setup.")
         return self._paths
 
-    def _bind_paths(self, app_id: str) -> None:
+    def tray_item(self, item_id: str, label: str):
+        """Register a synchronous UI callback receiving the current window and app handles."""
+        if not isinstance(item_id, str) or not item_id or item_id in {"open", "exit"}:
+            raise ValueError("A tray item requires a unique non-reserved ID")
+        if not isinstance(label, str) or not label.strip() or any(ord(c) < 32 for c in label):
+            raise ValueError("Invalid tray item label")
+
+        def register(handler):
+            if item_id in self.tray_items or not callable(handler) or asyncio.iscoroutinefunction(handler):
+                raise ValueError("A tray item requires a unique ID and synchronous callback")
+            self.tray_items[item_id] = label, handler
+            return handler
+        return register
+
+    def _bind_desktop(self, config) -> None:
+        app_id = config.package_id
         if self._paths is not None:
             if self._paths.app_id != app_id:
                 raise ValueError("The app already has paths for a different app.id")
             return
 
-        if _PATH_COMMAND in self.commands:
-            raise ValueError(f"Duplicate command {_PATH_COMMAND}")
+        for name in (_PATH_COMMAND, "serpens.window.control", "serpens.app.info"):
+            if name in self.commands:
+                raise ValueError(f"Duplicate command {name}")
         for item in (*self.commands.values(), *self.topics.values()):
             _check_registration_permission(item.permission)
         paths = AppPaths(app_id)
@@ -56,6 +84,13 @@ class App:
 
         self.commands[_PATH_COMMAND] = Command(
             _PATH_PERMISSION, "directory", {"directory": str}, resolve_directory, nullable=True,
+        )
+        def app_info(*, field):
+            return {"identifier": app_id, "name": config.title or app_id, "version": config.version}.get(field)
+
+        self.commands["serpens.app.info"] = Command(_APP_PERMISSION, "field", {"field": str}, app_info)
+        self.commands["serpens.window.control"] = Command(
+            _WINDOW_PERMISSION, "action", {"action": str, "value": str}, _control_window, with_context=True,
         )
         self._paths = paths
 
@@ -85,15 +120,97 @@ class App:
         self.commands[name] = Command(permission, scope, dict(params), None, worker=worker)
 
 
+async def _control_window(*, context, action, value):
+    context.check_cancelled()
+    if action not in _WINDOW_ACTIONS or context.window is None:
+        return None
+    if action == "set-decorations":
+        if value not in ("true", "false"):
+            return None
+        value = value == "true"
+    elif action == "set-title":
+        if "\0" in value:
+            return None
+    elif value:
+        return None
+    if action == "label":
+        return context.window.label
+    result = await asyncio.wrap_future(context.window._dispatch(action, value))
+    return True if result is None else result
+
+
+def tray_menu(window):
+    settings = window.app.config.tray
+    entries = [(settings.open_label, window.restore_from_tray)]
+
+    def callback(handler):
+        def activate():
+            if window.session is not None and window.ready:
+                try:
+                    handler(window.handle(window.session.id), window.app.handle)
+                except Exception:
+                    logging.getLogger(__name__).exception("Tray item callback failed")
+        return activate
+
+    for label, handler in window.app.tray_items.values():
+        entries.append((label, callback(handler)))
+    entries.append((settings.exit_label, window.app.handle.quit))
+    return entries
+
+
 @dataclass(frozen=True)
 class WindowHandle:
     label: str
-    _title: Callable[[str], Future]
+    _dispatch: Callable[[str, object], Future]
 
     def set_title(self, title: str) -> Future:
         if not isinstance(title, str):
             raise TypeError("Window title must be a string")
-        return self._title(title)
+        return self._dispatch("set-title", title)
+
+    def set_decorations(self, enabled: bool) -> Future:
+        if type(enabled) is not bool:
+            raise TypeError("Expected a boolean")
+        return self._dispatch("set-decorations", enabled)
+
+    def is_decorated(self) -> Future:
+        return self._dispatch("is-decorated", None)
+
+    def minimize(self) -> Future:
+        return self._dispatch("minimize", None)
+
+    def unminimize(self) -> Future:
+        return self._dispatch("unminimize", None)
+
+    def maximize(self) -> Future:
+        return self._dispatch("maximize", None)
+
+    def unmaximize(self) -> Future:
+        return self._dispatch("unmaximize", None)
+
+    def is_maximized(self) -> Future:
+        return self._dispatch("is-maximized", None)
+
+    def toggle_maximize(self) -> Future:
+        return self._dispatch("toggle-maximize", None)
+
+    def show(self) -> Future:
+        return self._dispatch("show", None)
+
+    def hide(self) -> Future:
+        return self._dispatch("hide", None)
+
+    def is_visible(self) -> Future:
+        return self._dispatch("is-visible", None)
+
+    def set_focus(self) -> Future:
+        return self._dispatch("set-focus", None)
+
+    def start_dragging(self) -> Future:
+        return self._dispatch("start-dragging", None)
+
+    def close(self) -> Future:
+        return self._dispatch("close", None)
 
 
 @dataclass(frozen=True)

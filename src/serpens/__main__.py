@@ -19,7 +19,9 @@ def _target():
         return "windows"
     if sys.platform == "linux":
         return "linux"
-    raise ValueError("Serpens supports Windows and Ubuntu desktop")
+    if sys.platform == "darwin":
+        return "macos"
+    raise ValueError("Serpens supports Windows, Ubuntu and macOS desktops")
 
 
 def _import_callable(entry):
@@ -34,7 +36,7 @@ def load_app(config: ProjectConfig) -> App:
     app = _import_callable(config.entry)()
     if not isinstance(app, App):
         raise TypeError("app.entry must create a Serpens App")
-    app._bind_paths(config.package_id)
+    app._bind_desktop(config)
     return app
 
 
@@ -51,6 +53,9 @@ def _diagnose(config, plan, loader):
     if target == "windows":
         from serpens.host.webview2_runtime import probe_runtime
         version, display = probe_runtime(loader), "windows"
+    elif target == "macos":
+        from serpens.host.macos import engine_info
+        version, display = engine_info()
     else:
         from serpens.host.linux import engine_info
         version, display = engine_info()
@@ -59,6 +64,7 @@ def _diagnose(config, plan, loader):
         "mode": config.mode, "host": target, "desktop": display, "engine": version,
         "origins": dict(zip(("app", "sdk", "isolation"), config.origins.hosts)),
         "runtime": asdict(config.runtime), "build": asdict(config.build), "webview2": asdict(config.webview2),
+        "decorations": config.decorations, "tray": asdict(config.tray),
         "window_size": [config.width, config.height], "startup_timeout_ms": config.startup_timeout_ms,
         "plugins": [
             {"id": plugin.id, "distribution": plugin.distribution, "version": plugin.version,
@@ -72,10 +78,13 @@ def _diagnose(config, plan, loader):
 
 def _host(config, app, profile, loader, plugins, *, visible=False):
     options = dict(commands=app.commands, topics=app.topics, plugins=plugins,
-                   visible=visible, trace_limit=config.runtime.trace_limit)
+                   visible=visible, trace_limit=config.runtime.trace_limit, tray_items=app.tray_items)
     if _target() == "windows":
         from serpens.host.windows import WindowsApp
         return WindowsApp(loader, config.root, profile, config.mode, **options)
+    if _target() == "macos":
+        from serpens.host.macos import MacApp
+        return MacApp(config.root, profile, config.mode, **options)
     from serpens.host.linux import LinuxApp
     return LinuxApp(config.root, profile, config.mode, **options)
 
@@ -96,6 +105,8 @@ def _launch(config, plan, app, profile, loader, *, verify=False):
 def _data_home():
     if sys.platform == "win32":
         return Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support"
     return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
 
 
@@ -203,6 +214,8 @@ def main() -> int:
         elif args.action == "build":
             from serpens.bundle import build
 
+            if target == "macos":
+                raise ValueError("The macOS development host does not yet support application packaging")
             format = args.format or ("installer" if target == "windows" else "deb")
             print(build(config, plan, args.output or Path(config.build.output_dir), format, loader))
         else:

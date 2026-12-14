@@ -162,6 +162,8 @@ def test_linux_tray_restores_when_tray_disappears(tray_application, loss):
 
 def test_linux_tray_menu_exit_releases_its_registration(tray_application):
     host, watcher = tray_application
+    calls = []
+    host.tray_items["sync"] = ("Sync", lambda window, handle: calls.append(window.label))
     main = host.windows["main"]
     main.minimize_button.emit("clicked")
     service = watcher.accept(host, 0)
@@ -171,7 +173,11 @@ def test_linux_tray_menu_exit_releases_its_registration(tray_application):
     _, (_, _, children) = watcher.call(host, service, menu, "com.canonical.dbusmenu",
                                      "GetLayout", "(iias)", (0, 1, []))
     entries = {properties["label"]: item_id for item_id, properties, _ in children}
-    assert set(entries) == {"Open", "Exit"}
+    assert set(entries) == {"Open", "Sync", "Exit"}
+    watcher.call(host, service, menu, "com.canonical.dbusmenu", "Event",
+                 "(isvu)", (entries["Sync"], "clicked", watcher.GLib.Variant("s", ""), 0))
+    host.wait(lambda: bool(calls), "custom tray action")
+    assert calls == ["main"] and not main.widget.get_visible()
     watcher.call(host, service, menu, "com.canonical.dbusmenu", "Event",
                  "(isvu)", (entries["Exit"], "clicked", watcher.GLib.Variant("s", ""), 0))
     host.serve()

@@ -60,9 +60,9 @@ post_message = api(user, "PostMessageW", w.BOOL, w.HWND, w.UINT, w.WPARAM, w.LPA
 
 
 class TrayWindow:
-    def __init__(self, hwnd, title, icon, quit_app):
+    def __init__(self, hwnd, title, icon, menu):
         self.hwnd = hwnd
-        self.quit_app = quit_app
+        self.menu = menu
         self.taskbar_created = register_message("TaskbarCreated")
         self.icon = NotifyIconData(
             size=c.sizeof(NotifyIconData), hwnd=hwnd, id=ICON_ID,
@@ -88,7 +88,7 @@ class TrayWindow:
             self.hidden = False
             notify_icon(NIM_DELETE, c.byref(self.icon))
 
-    def _restore(self, *, focus=True):
+    def restore(self, *, focus=True):
         self._remove_icon()
         # The minimize command was intercepted, preserving any maximized state.
         show_window(self.hwnd, SW_SHOW if focus else SW_SHOWNOACTIVATE)
@@ -100,18 +100,17 @@ class TrayWindow:
         if not menu:
             return
         try:
-            if not (append_menu(menu, 0, MENU_OPEN, "Open") and append_menu(menu, 0, MENU_EXIT, "Exit")):
-                return
+            for item_id, (label, _) in enumerate(self.menu, 1):
+                if not append_menu(menu, 0, item_id, label.replace("&", "&&")):
+                    return
             set_foreground(self.hwnd)
             choice = track_popup_menu(menu, TPM_RIGHTBUTTON | TPM_NONOTIFY | TPM_RETURNCMD,
                                       x, y, 0, self.hwnd, None)
             post_message(self.hwnd, 0, 0, 0)  # WM_NULL releases the menu's foreground state.
         finally:
             destroy_menu(menu)
-        if choice == MENU_OPEN:
-            self._restore()
-        elif choice == MENU_EXIT:
-            self.quit_app()
+        if 1 <= choice <= len(self.menu):
+            self.menu[choice - 1][1]()
         elif self.hidden:
             notify_icon(NIM_SETFOCUS, c.byref(self.icon))
 
@@ -126,16 +125,16 @@ class TrayWindow:
         elif self.hidden:
             if message == self.taskbar_created:
                 if not self._add_icon():
-                    self._restore(focus=False)
+                    self.restore(focus=False)
             elif message == WM_SHOWWINDOW and wparam:
                 self._remove_icon()
             elif message == WM_SYSCOMMAND and wparam & 0xfff0 == SC_RESTORE:
-                self._restore()
+                self.restore()
                 return 0
             elif message == TRAY_CALLBACK and (lparam >> 16) & 0xffff == ICON_ID:
                 event = lparam & 0xffff
                 if event in (NIN_SELECT, NIN_KEYSELECT):
-                    self._restore()
+                    self.restore()
                 elif event == WM_CONTEXTMENU:
                     self._show_menu(c.c_short(wparam & 0xffff).value, c.c_short(wparam >> 16).value)
                 return 0

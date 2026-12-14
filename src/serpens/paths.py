@@ -56,11 +56,30 @@ class AppPaths:
             if directory in _XDG_APP_DIRS:
                 return base / self.app_id
             return base
+        if sys.platform == "darwin":
+            from Foundation import NSFileManager, NSUserDomainMask
+            import Foundation
+
+            kind = {
+                "app-data": Foundation.NSApplicationSupportDirectory,
+                "app-config": Foundation.NSApplicationSupportDirectory,
+                "app-cache": Foundation.NSCachesDirectory,
+                "desktop": Foundation.NSDesktopDirectory,
+                "documents": Foundation.NSDocumentDirectory,
+                "downloads": Foundation.NSDownloadsDirectory,
+                "music": Foundation.NSMusicDirectory,
+                "videos": Foundation.NSMoviesDirectory,
+            }[directory]
+            urls = NSFileManager.defaultManager().URLsForDirectory_inDomains_(kind, NSUserDomainMask)
+            if not urls:
+                raise FileNotFoundError(directory)
+            base = Path(urls[0].path())
+            return base / self.app_id if directory in _XDG_APP_DIRS else base
         if sys.platform == "linux":
             if directory in _XDG_APP_DIRS:
                 return _xdg_base(*_XDG_APP_DIRS[directory]) / self.app_id
             return _xdg_user_dir(directory)
-        raise OSError("Application directories are supported on Windows and Linux")
+        raise OSError("Application directories are supported on Windows, Linux and macOS")
 
     def app_data_dir(self) -> Path:
         return self.resolve("app-data")

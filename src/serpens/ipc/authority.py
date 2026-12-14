@@ -76,8 +76,8 @@ class Authority:
         for item in document.get("capabilities", []):
             labels = _strings(item["windows"], "windows")
             platforms = _strings(item["platforms"], "platforms")
-            if platforms - {"windows", "linux"}:
-                raise ValueError("Capability platforms must use windows or linux")
+            if platforms - {"windows", "linux", "macos"}:
+                raise ValueError("Capability platforms must use windows, linux or macos")
             if windows is not None and labels - windows:
                 raise ValueError(f"Unknown window labels: {', '.join(sorted(labels - windows))}")
             grants = tuple(

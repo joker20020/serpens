@@ -4,6 +4,28 @@ import * as api from "@serpens-app/api";
 import { invoke, isSerpens } from "@serpens-app/api/core";
 import { listen } from "@serpens-app/api/event";
 import * as path from "@serpens-app/api/path";
+import { getCurrentWindow } from "@serpens-app/api/window";
+import { getVersion } from "@serpens-app/api/app";
+
+test("window operations use only the current session and typed app getters", async (t) => {
+  const calls = [];
+  globalThis.window = { serpens: {
+    listen() {},
+    async invoke(command, args) { calls.push([command, args]); return true; },
+  } };
+  t.after(() => { delete globalThis.window; });
+  await getVersion();
+  const current = getCurrentWindow();
+  await current.setDecorations(false);
+  await current.toggleMaximize();
+  await current.setTitle("Test");
+  assert.deepEqual(calls, [
+    ["serpens.app.info", { field: "version" }],
+    ["serpens.window.control", { action: "set-decorations", value: "false" }],
+    ["serpens.window.control", { action: "toggle-maximize", value: "" }],
+    ["serpens.window.control", { action: "set-title", value: "Test" }],
+  ]);
+});
 
 test("imports outside the WebView and looks up the bridge at call time", async (t) => {
   assert.equal(isSerpens(), false);

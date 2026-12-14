@@ -14,12 +14,13 @@ from threading import Event
 import time
 import uuid
 
-from serpens.app import AppHandle, UiQueue, WindowHandle
+from serpens.app import AppHandle, UiQueue, WindowHandle, tray_menu
 from serpens.config import DEFAULT_STARTUP_TIMEOUT_MS, ProjectConfig
 from serpens.ipc.authority import Authority, Peer
 from serpens.ipc.protocol import Session
 from serpens.runtime import Runtime
 
+from . import win32
 from .win32 import (
     Callback, HRESULT, P, PTR, TOKEN, W, add_ref, api, call, check, client_rect,
     co_initialize, co_uninitialize, create_window, destroy_icon, destroy_window, dispatch_message,
@@ -36,7 +37,7 @@ GWLP_USERDATA = -21
 
 class WindowsApp:
     def __init__(self, loader: Path, assets: Path, profile: Path, mode: str | None = None,
-                 *, commands, topics, plugins=None, visible=False, trace_limit=None):
+                 *, commands, topics, plugins=None, visible=False, trace_limit=None, tray_items=None):
         self.config = ProjectConfig.load(assets, mode=mode)
         self.mode = self.config.mode
         self.origins = self.config.origins
@@ -48,6 +49,7 @@ class WindowsApp:
         self.commands = dict(commands)
         self.topics = dict(topics)
         self.plugins = plugins
+        self.tray_items = dict(tray_items or {})
         self.authority = plugins.authority if plugins is not None else Authority.load(
             self.config.authority,
             permissions={entry.permission for entry in (*self.commands.values(), *self.topics.values())},
@@ -273,6 +275,7 @@ class Window:
         self.bootstrap_token = secrets.token_hex(32)
         self.frames = set()
         self.navigation = None
+        self.rejected_navigation_count = 0
         self.bound_frame_session = None
         self.events = []
         self.bounds = None
@@ -288,13 +291,19 @@ class Window:
             error = c.WinError(c.get_last_error())
             destroy_window(self.hwnd)
             raise error
+        if not app.config.decorations:
+            try:
+                win32.set_decorations(self.hwnd, False)
+            except Exception:
+                destroy_window(self.hwnd)
+                raise
         set_window_icons(self.hwnd, app.window_icons)
         if app.visible:
             if app.config.minimize_to_tray and label == app.config.windows[0]:
                 from .win32_tray import TrayWindow
 
                 icon = app.window_icons[0] if app.window_icons else None
-                self.tray = TrayWindow(self.hwnd, title, icon, app.handle.quit)
+                self.tray = TrayWindow(self.hwnd, title, icon, tray_menu(self))
             show_window(self.hwnd, 5)  # SW_SHOW
 
     @property
@@ -370,15 +379,58 @@ class Window:
                 call(self.controller, 23, ())  # NotifyParentWindowPositionChanged
             self.position = position
 
+    def restore_from_tray(self):
+        if self.tray and self.tray.hidden:
+            self.tray.restore()
+
     def handle(self, session_id):
-        def set_title(title):
+        def dispatch(action, value):
             def update():
                 if self.session is None or self.session.id != session_id or not self.alive:
                     raise RuntimeError("Window document is closed")
-                if not set_window_text(self.hwnd, title):
-                    raise c.WinError(c.get_last_error())
+                return self.control(action, value)
             return self.app.ui.submit(update)
-        return WindowHandle(self.label, set_title)
+        return WindowHandle(self.label, dispatch)
+
+    def control(self, action, value):
+        hwnd = self.hwnd
+        if action == "title":
+            text = c.create_unicode_buffer(win32.text_length(hwnd) + 1)
+            win32.get_window_text(hwnd, text, len(text))
+            return text.value
+        if action == "set-title":
+            if not set_window_text(hwnd, value):
+                raise c.WinError(c.get_last_error())
+        elif action == "is-decorated":
+            return bool(get_window_data(hwnd, win32.GWL_STYLE) & win32.WS_CAPTION)
+        elif action == "set-decorations":
+            win32.set_decorations(hwnd, value)
+        elif action == "is-maximized":
+            return bool(win32.is_maximized(hwnd))
+        elif action == "is-visible":
+            return bool(win32.is_visible(hwnd))
+        elif action == "start-dragging":
+            win32.start_dragging(hwnd)
+        elif action == "minimize":
+            from .win32_tray import WM_SYSCOMMAND, SC_MINIMIZE
+            if self.tray or self.control("is-decorated", None):
+                win32.send_message(hwnd, WM_SYSCOMMAND, SC_MINIMIZE, 0)
+            else:
+                show_window(hwnd, 6)  # SW_MINIMIZE
+        elif action == "close":
+            from .win32_tray import post_message
+            post_message(hwnd, 0x0010, 0, 0)  # WM_CLOSE
+        elif action == "set-focus":
+            from .win32_tray import set_foreground
+            self.restore_from_tray()
+            set_foreground(hwnd)
+        else:
+            if action == "toggle-maximize":
+                action = "unmaximize" if win32.is_maximized(hwnd) else "maximize"
+            if action == "unminimize" and self.tray and self.tray.hidden:
+                return self.restore_from_tray()
+            state = {"maximize": 3, "unmaximize": 9, "unminimize": 9, "show": 5, "hide": 0}[action]
+            show_window(hwnd, state)
 
     def navigate(self):
         call(self.view, 5, (W,), self.origins.app_url)
@@ -439,8 +491,12 @@ class Window:
         self.navigation = output(args, 9, c.c_uint64)
 
     def navigated(self, _, args):
-        if output(args, 5, c.c_uint64) == self.navigation and not output(args, 3, w.BOOL):
-            self.revoke_session()
+        navigation = output(args, 5, c.c_uint64)
+        if not output(args, 3, w.BOOL):
+            if navigation == self.navigation:
+                self.revoke_session()
+            else:
+                self.rejected_navigation_count += 1
 
     def document_loaded(self, _, args):
         # The document can run the bridge while subresources still hold the load event.

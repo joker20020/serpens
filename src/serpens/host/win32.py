@@ -70,6 +70,17 @@ free = api(ole, "CoTaskMemFree", None, P)
 HOST_WINDOW_CLASS = "Serpens.WebView2.HostWindow"
 CW_USEDEFAULT = -2147483648
 WS_OVERLAPPEDWINDOW = 0x00CF0000
+WS_POPUP = 0x80000000
+WS_CAPTION = 0x00C00000
+GWL_STYLE = -16
+SWP_FRAMECHANGED = 0x0020
+SWP_NOSIZE = 0x0001
+is_maximized = api(user, "IsZoomed", w.BOOL, w.HWND)
+is_visible = api(user, "IsWindowVisible", w.BOOL, w.HWND)
+get_key_state = api(user, "GetAsyncKeyState", c.c_short, c.c_int)
+release_capture = api(user, "ReleaseCapture", w.BOOL)
+get_cursor = api(user, "GetCursorPos", w.BOOL, PTR(w.POINT))
+text_length = api(user, "GetWindowTextLengthW", c.c_int, w.HWND)
 WM_DPICHANGED = 0x02E0
 SWP_NOZORDER = 0x0004
 SWP_NOACTIVATE = 0x0010
@@ -119,6 +130,28 @@ def _register_host_window():
         if error != 1410:  # ERROR_CLASS_ALREADY_EXISTS
             raise c.WinError(error)
     return instance
+
+
+def set_decorations(hwnd, enabled):
+    current = get_window_data(hwnd, GWL_STYLE) & 0xffffffff
+    style = current & ~(WS_OVERLAPPEDWINDOW | WS_POPUP)
+    style |= WS_OVERLAPPEDWINDOW if enabled else WS_POPUP
+    if style == current:
+        return
+    c.set_last_error(0)
+    if not set_window_data(hwnd, GWL_STYLE, style) and c.get_last_error():
+        raise c.WinError(c.get_last_error())
+    flags = SWP_FRAMECHANGED | SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE
+    if not set_window_pos(hwnd, None, 0, 0, 0, 0, flags):
+        raise c.WinError(c.get_last_error())
+
+
+def start_dragging(hwnd):
+    point = w.POINT()
+    if get_key_state(1) & 0x8000 and get_cursor(c.byref(point)):  # VK_LBUTTON
+        release_capture()
+        coords = (point.x & 0xffff) | ((point.y & 0xffff) << 16)
+        send_message(hwnd, 0x00A1, 2, coords)  # WM_NCLBUTTONDOWN, HTCAPTION
 
 
 def create_window(title, width=DEFAULT_WIDTH, height=DEFAULT_HEIGHT):

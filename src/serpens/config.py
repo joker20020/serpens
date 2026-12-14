@@ -121,6 +121,21 @@ class BuildSettings:
 
 
 @dataclass(frozen=True)
+class TraySettings:
+    open_label: str = "Open"
+    exit_label: str = "Exit"
+
+    @classmethod
+    def load(cls, table):
+        if not isinstance(table, dict) or table.keys() - {"open_label", "exit_label"}:
+            raise ValueError("Invalid app.tray setting")
+        for value in table.values():
+            if not isinstance(value, str) or not value.strip() or any(ord(c) < 32 for c in value):
+                raise ValueError("app.tray labels must be nonempty single lines")
+        return cls(**table)
+
+
+@dataclass(frozen=True)
 class ProjectConfig:
     root: Path
     mode: str
@@ -137,6 +152,8 @@ class ProjectConfig:
     windows_icon: Path | None = None
     linux_icon: Path | None = None
     minimize_to_tray: bool = False
+    decorations: bool = True
+    tray: TraySettings = TraySettings()
     width: int = DEFAULT_WIDTH
     height: int = DEFAULT_HEIGHT
     startup_timeout_ms: int = DEFAULT_STARTUP_TIMEOUT_MS
@@ -219,6 +236,9 @@ class ProjectConfig:
         minimize_to_tray = app.get("minimize_to_tray", False)
         if not isinstance(minimize_to_tray, bool):
             raise ValueError("app.minimize_to_tray must be a boolean")
+        decorations = app.get("decorations", True)
+        if not isinstance(decorations, bool):
+            raise ValueError("app.decorations must be a boolean")
         configured = []
         process_commands = []
         for plugin_id, spec in data.get("plugins", {}).items():
@@ -245,7 +265,8 @@ class ProjectConfig:
             entry, tuple(configured), tuple(process_commands), package_id, version, verify,
             title=title, windows_icon=_icon(root, icons, "windows", ".ico"),
             linux_icon=_icon(root, icons, "linux", ".png"),
-            minimize_to_tray=minimize_to_tray,
+            minimize_to_tray=minimize_to_tray, decorations=decorations,
+            tray=TraySettings.load(app.get("tray", {})),
             width=_positive_int(app, "width", DEFAULT_WIDTH, maximum=32767),
             height=_positive_int(app, "height", DEFAULT_HEIGHT, maximum=32767),
             startup_timeout_ms=_positive_int(app, "startup_timeout_ms", DEFAULT_STARTUP_TIMEOUT_MS),

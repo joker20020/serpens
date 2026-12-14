@@ -11,6 +11,23 @@ def _create_app(native, tmp_path, enabled):
     return make_app(native, example, tmp_path / "profile", native.mode, visible=True)
 
 
+def test_windows_tray_custom_action(native_windows, tmp_path, monkeypatch):
+    from serpens.host import win32, win32_tray as tray
+
+    calls = []
+    app = _create_app(native_windows, tmp_path, True)
+    app.tray_items["sync"] = ("Sync", lambda window, handle: calls.append(window.label))
+    monkeypatch.setattr(tray, "notify_icon", lambda *_: True)
+    monkeypatch.setattr(tray, "track_popup_menu", lambda *args: 2)
+    with native_windows.running(app):
+        main = app.windows["main"]
+        assert [label for label, _ in main.tray.menu] == ["Open", "Sync", "Exit"]
+        win32.send_message(main.hwnd, tray.WM_SYSCOMMAND, tray.SC_MINIMIZE, 0)
+        win32.send_message(main.hwnd, tray.TRAY_CALLBACK, 0, (tray.ICON_ID << 16) | tray.WM_CONTEXTMENU)
+        assert calls == ["main"]
+        assert main.tray.hidden and not app.quit_requested.is_set()
+
+
 def test_windows_tray_preserves_renderer_and_exits_through_host(native_windows, tmp_path, monkeypatch):
     from ctypes import wintypes
     from serpens.host import win32, win32_tray as tray

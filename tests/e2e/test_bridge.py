@@ -68,6 +68,8 @@ def test_external_navigation_and_document_reload(app):
     original_url = main.evaluate("location.href")
     assert main.run("await window.test.subscribe('personal')") is True
     main.evaluate("location.href = 'https://outside.serpens.invalid/'; null")
+    if hasattr(main, "rejected_navigation_count"):
+        app.wait(lambda: main.rejected_navigation_count > 0, "blocked navigation completion")
     assert main.evaluate("location.href") == original_url
     main.reload()
     assert main.session.id != old_session
@@ -220,6 +222,8 @@ isolation_host = "policy.sample.invalid"
         assert main.run("await window.test.read('personal')")["title"] == "Plan"
         assert main.run("await window.test.read('private')") == "PERMISSION_DENIED"
         main.evaluate(f"location.href = '{scheme}://app.serpens.invalid/index.html'; null")
+        if native.platform == "windows":
+            host.wait(lambda: main.rejected_navigation_count > 0, "unconfigured navigation completion")
         assert main.evaluate("location.href") == url
         main.reload()
         assert main.run("await window.test.read('personal')")["title"] == "Plan"

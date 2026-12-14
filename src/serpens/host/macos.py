@@ -1,0 +1,302 @@
+"""AppKit and WKWebView development host. All native operations run on the UI thread."""
+
+from collections import deque
+import json
+from pathlib import Path
+import secrets
+
+import AppKit as NS
+import Foundation as F
+import objc
+import WebKit as WK
+
+from serpens.app import tray_menu
+from serpens.runtime import Runtime
+
+from .webkit import HOST_WORLD, SCHEME, WebKitHost, WebKitSession, webkit_resource
+
+
+def engine_info():
+    bundle = F.NSBundle.bundleForClass_(WK.WKWebView)
+    return str(bundle.objectForInfoDictionaryKey_("CFBundleVersion")), "macos"
+
+
+class MacApp(WebKitHost):
+    def __enter__(self):
+        self.engine_version, self.actual_desktop = engine_info()
+        self.native = NS.NSApplication.sharedApplication()
+        self.native.setActivationPolicy_(NS.NSApplicationActivationPolicyRegular)
+        self.native.finishLaunching()
+        if self.mode == "isolation" and not all(
+            (self.config.isolation_dir / name).is_file() for name in ("index.html", "frame.js")
+        ):
+            raise FileNotFoundError("Isolation assets are missing")
+        self.bridge = Path(__file__).with_name("linux_bridge.js").read_text(encoding="utf-8")
+        try:
+            self.runtime = Runtime(settings=self.config.runtime)
+            for label in self.config.windows:
+                self.windows[label] = Window(self, label)
+                self.notify_plugins("window_created", label)
+            for window in self.windows.values():
+                window.start()
+            self.wait(lambda: all(window.ready for window in self.windows.values()), "document handshake",
+                      timeout=self.config.startup_timeout_ms / 1000)
+            return self
+        except BaseException:
+            self.__exit__()
+            raise
+
+    def pump(self):
+        with objc.autorelease_pool():
+            for _ in range(self.config.runtime.ui_batch_size):
+                event = self.native.nextEventMatchingMask_untilDate_inMode_dequeue_(
+                    NS.NSEventMaskAny, F.NSDate.distantPast(), F.NSDefaultRunLoopMode, True)
+                if event is None:
+                    break
+                self.native.sendEvent_(event)
+            self.native.updateWindows()
+
+
+class _Reply:
+    def __init__(self, block):
+        self.block = block
+
+    def finish(self, result=None, error=None):
+        if self.block is not None:
+            callback, self.block = self.block, None
+            callback(result, error)
+
+    def return_error_message(self, message):
+        self.finish(None, message)
+
+
+class SerpensDelegate(F.NSObject, protocols=[
+    objc.protocolNamed("WKNavigationDelegate"), objc.protocolNamed("WKScriptMessageHandlerWithReply"),
+    objc.protocolNamed("WKURLSchemeHandler"), objc.protocolNamed("NSWindowDelegate"),
+]):
+    def webView_startURLSchemeTask_(self, view, task):
+        url = task.request().URL()
+        window = self.owner
+        try:
+            data, mime, status, headers = webkit_resource(window.app, str(url.absoluteString()), view)
+            headers["Content-Type"] = mime
+            response = F.NSHTTPURLResponse.alloc().initWithURL_statusCode_HTTPVersion_headerFields_(
+                url, status, "HTTP/1.1", headers)
+            task.didReceiveResponse_(response)
+            task.didReceiveData_(F.NSData.dataWithBytes_length_(data, len(data)))
+            task.didFinish()
+        except Exception as error:
+            window.app.error = error
+
+    def webView_stopURLSchemeTask_(self, view, task):
+        pass  # Files are returned synchronously, so there is no outstanding I/O.
+
+    def webView_decidePolicyForNavigationAction_decisionHandler_(self, view, navigation, decide):
+        window = self.owner
+        frame = navigation.targetFrame()
+        url = str(navigation.request().URL().absoluteString())
+        allowed = False
+        if frame is not None and frame.isMainFrame():
+            allowed = url == window.origins.app_url and window.app.notify_plugins("on_navigation", window.label, url)
+            if allowed:
+                window.revoke_session()
+        elif frame is not None:
+            allowed = url == window.frame_uri and not window.frame_served
+        decide(WK.WKNavigationActionPolicyAllow if allowed else WK.WKNavigationActionPolicyCancel)
+
+    def webView_didFinishNavigation_(self, view, navigation):
+        window = self.owner
+        if window.session is None and str(view.URL().absoluteString()) == window.origins.app_url:
+            window.begin_session()
+
+    def webViewWebContentProcessDidTerminate_(self, view):
+        self.owner.revoke_session()
+        self.owner.app.error = RuntimeError("WKWebView renderer terminated")
+
+    def userContentController_didReceiveScriptMessage_replyHandler_(self, controller, message, callback):
+        window = self.owner
+        reply = _Reply(callback)
+        frame = message.frameInfo()
+        raw = message.body()
+        url = str(frame.request().URL().absoluteString())
+        try:
+            if window.session is None or message.webView() != window.view or not isinstance(raw, str):
+                return reply.return_error_message("Inactive document")
+            if frame.isMainFrame():
+                if url != window.origins.app_url:
+                    return reply.return_error_message("Invalid application document")
+            elif url != window.frame_uri or json.loads(raw)[0] != "frame_claim":
+                return reply.return_error_message("Invalid isolation frame")
+            if not window.receive_packet(str(raw), None, reply):
+                return reply.return_error_message("Invalid IPC packet")
+            if not any(slot and slot[-1] is reply for slot in (window.frame_claim, window.pending_receive)):
+                reply.finish()
+        except Exception as error:
+            reply.return_error_message("WebKit message failed")
+            window.app.error = error
+
+    def windowWillClose_(self, notification):
+        self.owner.close(native=True)
+
+    def windowDidMiniaturize_(self, notification):
+        window = self.owner
+        if window.tray_enabled:
+            window.minimize_to_tray()
+
+    def traySelected_(self, item):
+        self.owner.menu[item.tag()][1]()
+
+
+class SerpensWindow(NS.NSWindow):
+    def canBecomeKeyWindow(self):
+        return True
+
+
+class Window(WebKitSession):
+    platform = "macos"
+
+    def __init__(self, app, label):
+        self.app, self.label, self.origins = app, label, app.origins
+        self.identity = secrets.token_hex(16)
+        self.session = self.pending_receive = self.frame_claim = None
+        self.outbox = deque()
+        self.revoke_session()
+        self.closed = False
+        self.tray = None
+        self.tray_enabled = app.config.minimize_to_tray and label == app.config.windows[0]
+        self.delegate = SerpensDelegate.alloc().init()
+        self.delegate.owner = self
+        self.world = WK.WKContentWorld.worldWithName_(HOST_WORLD)
+        config = WK.WKWebViewConfiguration.alloc().init()
+        config.setWebsiteDataStore_(WK.WKWebsiteDataStore.nonPersistentDataStore())
+        config.setURLSchemeHandler_forURLScheme_(self.delegate, SCHEME)
+        self.manager = config.userContentController()
+        self.manager.addScriptMessageHandlerWithReply_contentWorld_name_(self.delegate, self.world, "serpens")
+        for private, world in ((False, WK.WKContentWorld.pageWorld()), (True, self.world)):
+            args = json.dumps(dict(appUrl=self.origins.app_url, appOrigin=self.origins.app,
+                                   frameUrl=self.origins.frame_url, frameOrigin=self.origins.isolation,
+                                   hostWorld=private))
+            script = WK.WKUserScript.alloc().initWithSource_injectionTime_forMainFrameOnly_inContentWorld_(
+                f"{app.bridge}({args});", WK.WKUserScriptInjectionTimeAtDocumentStart, False, world)
+            self.manager.addUserScript_(script)
+        rect = F.NSMakeRect(0, 0, app.config.width, app.config.height)
+        self.widget = SerpensWindow.alloc().initWithContentRect_styleMask_backing_defer_(
+            rect, self.style(app.config.decorations), NS.NSBackingStoreBuffered, False)
+        self.widget.setReleasedWhenClosed_(False)
+        self.widget.setDelegate_(self.delegate)
+        self.widget.setTitle_(app.config.window_title(label))
+        self.widget.center()
+        self.view = WK.WKWebView.alloc().initWithFrame_configuration_(rect, config)
+        self.view.setNavigationDelegate_(self.delegate)
+        self.widget.setContentView_(self.view)
+
+    @staticmethod
+    def style(enabled):
+        return (NS.NSWindowStyleMaskTitled | NS.NSWindowStyleMaskClosable |
+                NS.NSWindowStyleMaskMiniaturizable | NS.NSWindowStyleMaskResizable
+                if enabled else NS.NSWindowStyleMaskBorderless)
+
+    @property
+    def ready(self):
+        return self.session is not None and self.session.ready
+
+    def start(self):
+        if self.app.visible:
+            self.widget.makeKeyAndOrderFront_(None)
+        url = F.NSURL.URLWithString_(self.origins.app_url)
+        self.view.loadRequest_(F.NSURLRequest.requestWithURL_(url))
+
+    def minimize_to_tray(self):
+        if self.tray is not None:
+            return
+        self.tray = NS.NSStatusBar.systemStatusBar().statusItemWithLength_(NS.NSVariableStatusItemLength)
+        self.tray.button().setTitle_(self.widget.title())
+        self.menu = tray_menu(self)
+        menu = NS.NSMenu.alloc().init()
+        for index, (label, _) in enumerate(self.menu):
+            item = menu.addItemWithTitle_action_keyEquivalent_(label, "traySelected:", "")
+            item.setTarget_(self.delegate)
+            item.setTag_(index)
+        self.tray.setMenu_(menu)
+        self.widget.orderOut_(None)
+
+    def restore_from_tray(self):
+        self.remove_tray()
+        if self.widget.isMiniaturized():
+            self.widget.deminiaturize_(None)
+        self.widget.makeKeyAndOrderFront_(None)
+
+    def remove_tray(self):
+        if self.tray is not None:
+            NS.NSStatusBar.systemStatusBar().removeStatusItem_(self.tray)
+            self.tray = None
+
+    def control(self, action, value):
+        widget = self.widget
+        if action == "set-title":
+            return widget.setTitle_(value)
+        if action == "set-decorations":
+            title = widget.title()
+            widget.setStyleMask_(self.style(value))
+            widget.setTitle_(title)
+            return
+        if action == "is-decorated":
+            return bool(widget.styleMask() & NS.NSWindowStyleMaskTitled)
+        if action in {"maximize", "unmaximize", "toggle-maximize"}:
+            if action == "toggle-maximize" or widget.isZoomed() != (action == "maximize"):
+                widget.zoom_(None)
+            return
+        if action == "minimize":
+            return self.minimize_to_tray() if self.tray_enabled else widget.miniaturize_(None)
+        if action == "start-dragging":
+            event = self.app.native.currentEvent()
+            if event and event.type() == NS.NSEventTypeLeftMouseDown:
+                widget.performWindowDragWithEvent_(event)
+            return
+        return {"show": self.restore_from_tray, "unminimize": self.restore_from_tray,
+                "set-focus": self.restore_from_tray, "title": lambda: str(widget.title()),
+                "hide": lambda: widget.orderOut_(None), "is-visible": widget.isVisible,
+                "is-maximized": widget.isZoomed, "close": self.close}[action]()
+
+    def reply(self, context, reply, payload):
+        reply.finish(json.dumps(payload, ensure_ascii=True))
+
+    def execute(self, script, done, *, world=None, session=None):
+        def complete(value, error):
+            if self.closed or session is not None and session is not self.session:
+                return
+            if error is not None:
+                self.app.error = RuntimeError(str(error))
+            else:
+                done(bool(value) if world else value)
+
+        target = self.world if world else WK.WKContentWorld.pageWorld()
+        self.view.evaluateJavaScript_inFrame_inContentWorld_completionHandler_(script, None, target, complete)
+
+    def run(self, expression):
+        result = []
+        def complete(value, error):
+            if error is not None:
+                self.app.error = RuntimeError(str(error))
+            else:
+                result.append(json.loads(value))
+        self.view.callAsyncJavaScript_arguments_inFrame_inContentWorld_completionHandler_(
+            f"return JSON.stringify(({expression}));", {}, None, WK.WKContentWorld.pageWorld(), complete)
+        self.app.wait(lambda: bool(result), "JavaScript result")
+        return result[0]
+
+    def close(self, native=False):
+        if self.closed:
+            return
+        self.closed = True
+        self.remove_tray()
+        self.revoke_session()
+        self.manager.removeScriptMessageHandlerForName_contentWorld_("serpens", self.world)
+        self.view.stopLoading()
+        self.view.setNavigationDelegate_(None)
+        self.widget.setDelegate_(None)
+        if not native:
+            self.widget.close()
+        self.app.windows.pop(self.label, None)
+        self.app.notify_plugins("window_closed", self.label)
+        self.delegate.owner = None

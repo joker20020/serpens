@@ -2,7 +2,11 @@
 name = "serpens-desktop"
 version = "0.3.0"
 requires-python = ">=3.11"
-dependencies = ["cryptography>=45", "tomlkit>=0.13"]
+dependencies = [
+    "cryptography>=45",
+    "tomlkit>=0.13",
+    "pyobjc-framework-WebKit>=10; sys_platform == 'darwin'",
+]
 
 [project.scripts]
 serpens = "serpens.__main__:main"

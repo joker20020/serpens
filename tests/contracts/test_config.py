@@ -185,3 +185,24 @@ def test_virtual_host_rendering_uses_exact_origins_in_one_pass():
     assert origins.render(source) == (
         b"https://app.serpens.invalid/desktop.js https://sdk.serpens.invalid/ https://app.serpens.invalid.example/"
     )
+
+
+def test_tray_labels_actions_and_window_config(tmp_path):
+    from serpens import App
+
+    project = tmp_path / "serpens.toml"
+    project.write_text('[app]\ndecorations = false\n[app.tray]\nopen_label = "Restore"\nexit_label = "Quit"')
+    config = ProjectConfig.load(tmp_path)
+    assert not config.decorations
+    assert (config.tray.open_label, config.tray.exit_label) == ("Restore", "Quit")
+    for invalid in ('[app]\ndecorations = 0', '[app.tray]\nopen_label = ""', '[app.tray]\nexit_label = 1'):
+        project.write_text(invalid)
+        with pytest.raises(ValueError):
+            ProjectConfig.load(tmp_path)
+    app = App()
+    app.tray_item("sync", "Sync")(lambda *_: None)
+    for item_id in ("open", "exit", "sync"):
+        with pytest.raises(ValueError):
+            app.tray_item(item_id, "Sync")(lambda *_: None)
+    with pytest.raises(ValueError):
+        app.command("other", permission="serpens:window-control", scope="action", params={"action": str})

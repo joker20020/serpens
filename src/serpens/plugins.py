@@ -108,7 +108,7 @@ def _descriptor(plugin_id, distribution, platform, process_commands):
     if any(type(descriptor[key]) is not int or descriptor[key] != 1 for key in ("plugin_api", "command_api")):
         raise ValueError(f"Unsupported plugin or command API for {plugin_id}")
     platforms = _list(descriptor["platforms"], "platforms")
-    if platform not in platforms or set(platforms) - {"windows", "linux"}:
+    if platform not in platforms or set(platforms) - {"windows", "linux", "macos"}:
         raise ValueError(f"Invalid or unsupported platform for plugin {plugin_id}")
 
     commands, events, workers = {}, {}, {}
