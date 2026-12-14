@@ -171,7 +171,9 @@ export async function installMenu() {
 | macOS / AppKit | 动态顶层窗口、从属窗口、窗口定位与尺寸、缩放、主题、Dock 显隐和角标、标题栏样式、跨工作区显示、`setSimpleFullscreen()` 无边框全屏、菜单、状态栏图标和当前浏览数据清理。角标作用于应用。每项的验证范围见[验收记录](desktop-acceptance.md) |
 | WebKit 宿主 | 支持在非菜单顶层窗口内嵌入一层 WebView，GTK 的嵌入位置不能为负数。GTK 与 AppKit 的拖放验收使用原生文件列表和粘贴板驱动回调，实际鼠标拖放仍需目标桌面验证。未实现的调用返回 `UNSUPPORTED`。已有静态托盘配置不受影响 |
 
-专项验证位于 [WebKit 拖放](../tests/platforms/test_unix_drop.py)、[GTK 与 AppKit](../tests/platforms/test_unix_menus.py)、[Linux D-Bus 托盘](../tests/e2e/test_linux_tray.py)、[Windows E2E](../tests/e2e/test_desktop_controls.py) 和 [前端测试](../packages/api/test/desktop.test.mjs)。在带桌面会话的 Windows 机器运行下列命令。`SERPENS_TEST_NOTIFY_ICON=1` 会请求真实的可见通知区域图标，需要资源管理器运行。
+Ubuntu 的 `setBadgeCount` 和 `setProgressBar` 使用 [LauncherEntry](https://github.com/micheleg/dash-to-dock/blob/master/launcherAPI.js) 发送应用级提示。同一个应用的窗口共享以 `app.id` 匹配的桌面入口。需要分别授予 `serpens:window-manage` 的 `set-badge-count` 和 `set-progress-bar`。计数为零或 `null` 时隐藏角标，进度范围为 0 到 100，仅支持 `normal` 和 `none`。正常退出时清除提示。发送成功只表示 D-Bus 已接收请求，桌面需支持该协议并匹配安装的桌面文件才能显示。X11 另支持[跳过任务栏和请求注意](https://docs.gtk.org/gdk4-x11/class.X11Surface.html)，由窗口管理器决定实际响应。Wayland 不提供这些 X11 操作。
+
+专项验证位于 [Ubuntu 启动栏](../tests/platforms/test_linux_launcher.py)、 [WebKit 拖放](../tests/platforms/test_unix_drop.py)、[GTK 与 AppKit](../tests/platforms/test_unix_menus.py)、[Linux D-Bus 托盘](../tests/e2e/test_linux_tray.py)、[Windows E2E](../tests/e2e/test_desktop_controls.py) 和 [前端测试](../packages/api/test/desktop.test.mjs)。在带桌面会话的 Windows 机器运行下列命令。`SERPENS_TEST_NOTIFY_ICON=1` 会请求真实的可见通知区域图标，需要资源管理器运行。
 
 ```powershell
 $env:SERPENS_TEST_NOTIFY_ICON = "1"

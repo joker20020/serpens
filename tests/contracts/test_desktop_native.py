@@ -11,6 +11,21 @@ from serpens.extensions import native, launch
 from serpens.extensions.interaction import Dialog, Clipboard
 
 
+def test_launcher_progress_and_badge_limits():
+    from serpens.desktop import validate
+    from serpens.host.webkit_controls import _launcher_update
+
+    for bad in (-1, 101, True, "1"):
+        assert not validate("set-progress-bar", {"state": "normal", "progress": bad})
+    assert not validate("set-progress-bar", {"state": "bad", "progress": 0})
+    assert not validate("set-badge-count", -1)
+    assert validate("set-badge-count", None)
+    assert validate("set-progress-bar", {"state": "normal", "progress": 100})
+    app = SimpleNamespace(GLib=SimpleNamespace(Variant=lambda key, value: (key, value)))
+    with pytest.raises(NotImplementedError):
+        _launcher_update(app, "set-progress-bar", {"state": "paused", "progress": 50})
+
+
 @pytest.fixture
 def config(tmp_path, monkeypatch):
     monkeypatch.setattr(AppPaths, "app_data_dir", lambda _: tmp_path / "data")

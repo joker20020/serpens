@@ -41,6 +41,21 @@ def engine_info():
 
 
 class LinuxApp(WebKitHost):
+    launcher_bus = None
+
+    def __exit__(self, *args):
+        try:
+            super().__exit__(*args)
+        finally:
+            if self.launcher_bus is not None and not self.launcher_bus.is_closed():
+                from .webkit_controls import _launcher_update
+                try:
+                    _launcher_update(self, "set-badge-count", None)
+                    _launcher_update(self, "set-progress-bar", {"state": "none", "progress": 0})
+                except self.GLib.Error:
+                    pass  # The desktop session may already be shutting down.
+            self.launcher_bus = None
+
     def pump(self):
         context = self.GLib.MainContext.default()
         for _ in range(self.config.runtime.ui_batch_size):
@@ -62,6 +77,11 @@ class LinuxApp(WebKitHost):
             gi.require_version("GdkWayland", "4.0")
             from gi.repository import GdkWayland
             self.wayland_toplevel = GdkWayland.WaylandToplevel
+        else:
+            import gi
+            gi.require_version("GdkX11", "4.0")
+            from gi.repository import GdkX11
+            self.x11_surface = GdkX11.X11Surface
         if self.mode == "isolation" and not all(
             (self.config.isolation_dir / name).is_file() for name in ("index.html", "frame.js")
         ):

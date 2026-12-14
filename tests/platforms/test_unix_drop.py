@@ -34,13 +34,18 @@ def cocoa_info_class():
     import Foundation as F
     import objc
 
-    class SerpensTestDragInfo(F.NSObject, protocols=[objc.protocolNamed("NSDraggingInfo")]):
+    # This fixture supplies only the selectors read by Serpens. Declaring the
+    # full NSDraggingInfo protocol would also require unrelated source methods.
+    class SerpensTestDragInfo(F.NSObject):
+        @objc.typedSelector(b"Q@:")
         def draggingSourceOperationMask(self):
             return NS.NSDragOperationCopy
 
+        @objc.typedSelector(F.NSPoint.__typestr__ + b"@:")
         def draggingLocation(self):
             return self.location
 
+        @objc.typedSelector(b"@@:")
         def draggingPasteboard(self):
             return self.board
 

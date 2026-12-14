@@ -30,7 +30,7 @@
 | 17 | 本地 wheel 与 npm 包创建 HTML、Vue、React。Vite 双模式渲染、调用和拒绝通过。React Isolation 与 Vue Brownfield 组件热更新保留原文档，关闭 Vite 后目录包可独立启动。测试 SDK 和 Selenium 各自跑通两模式 | GTK 与 WKWebView 使用原生测试 SDK，未提供等同 Windows 的 Selenium 接入 |
 | 18 | HTML 模板 Brownfield 和 Isolation 在当前用户 NSIS 和 WiX 5 MSI 下完成安装、启动、拒绝越权和卸载。核对活动注册项、安装目录、快捷方式和探针缓存。Isolation 还核对自建设置文件保留。Windows SDK 构建并检查两种模式的未签名 MSIX | 受信签名、MSIX 安装、干净机器、交互 UAC、第二账户、各目标发行版、Apple 签名公证与商店审核 |
 
-增加 WebKit 子视图与拖放后，Windows 本地 Python 契约和平台测试 341 项通过，16 项依赖 POSIX 或 Unix 原生环境而跳过。Windows 端到端 Brownfield 34 项通过，11 项跳过（含 4 项 Isolation 专属）。Isolation 38 项通过，7 项跳过。两组均跳过 GTK 专属项目。另行开启的 Windows 三格式专项 3 项通过。四个 TS 包共 18 项通过。运行[声明核对](tauri-api-index.md#复核方式)可检查 310 个桌面名称的入口映射，不能替代行为测试。
+增加 WebKit 子视图与拖放后，Windows 本地 Python 契约和平台测试 342 项通过，18 项依赖 POSIX 或 Unix 原生环境而跳过。Windows 端到端 Brownfield 34 项通过，11 项跳过（含 4 项 Isolation 专属）。Isolation 38 项通过，7 项跳过。两组均跳过 GTK 专属项目。另行开启的 Windows 三格式专项 3 项通过。四个 TS 包共 18 项通过。运行[声明核对](tauri-api-index.md#复核方式)可检查 310 个桌面名称的入口映射，不能替代行为测试。
 
 ## 复现
 

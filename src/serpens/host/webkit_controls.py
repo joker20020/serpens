@@ -35,12 +35,30 @@ def _gtk_monitor(display, monitor):
                 scaleFactor=scale, workArea=work, primary=monitor == primary if primary else None)
 
 
+def _launcher_update(app, action, value):
+    """Send application-wide hints to Ubuntu Dock and other LauncherEntry consumers."""
+    variant = app.GLib.Variant
+    if action == "set-badge-count":
+        fields = {"count": variant("x", value or 0), "count-visible": variant("b", bool(value))}
+    else:
+        if value["state"] not in ("none", "normal"):
+            raise NotImplementedError(value["state"])
+        fields = {"progress": variant("d", value["progress"] / 100),
+                  "progress-visible": variant("b", value["state"] == "normal")}
+    desktop = f"application://{app.config.package_id}.desktop"
+    if app.launcher_bus is None or app.launcher_bus.is_closed():
+        app.launcher_bus = app.Gio.bus_get_sync(app.Gio.BusType.SESSION, None)
+    app.launcher_bus.emit_signal(None, "/com/canonical/Unity/LauncherEntry", "com.canonical.Unity.LauncherEntry",
+                                 "Update", variant("(sa{sv})", (desktop, fields)))
+
+
 def _gtk(window, action, value):
     widget, view = window.widget, window.view
     display = widget.get_display()
     scale = widget.get_scale_factor()
     surface = widget.get_surface() if action in {
         "current-monitor", "outer-size", "is-minimized", "start-resize-dragging",
+        "set-skip-taskbar", "request-attention",
     } else None
     if action == "available-monitors":
         return [_gtk_monitor(display, item) for item in display.get_monitors()]
@@ -80,6 +98,14 @@ def _gtk(window, action, value):
         widget.set_focusable(value)
     elif action == "set-closable":
         widget.set_deletable(value)
+    elif action in {"set-progress-bar", "set-badge-count"}:
+        _launcher_update(window.app, action, value)
+    elif action in {"set-skip-taskbar", "request-attention"} and surface and window.app.actual_desktop == "x11":
+        if action == "set-skip-taskbar":
+            window.app.x11_surface.set_skip_taskbar_hint(surface, value)
+        elif not widget.is_active():
+            window.app.x11_surface.set_urgency_hint(surface, True)
+            window.urgent = True
     elif action == "set-fullscreen":
         widget.fullscreen() if value else widget.unfullscreen()
     elif action == "set-fullscreen-on-monitor":
@@ -276,6 +302,9 @@ def tick(window):
     if previous[0] != size:
         window.session.system_event("resize", size)
     if previous[1] != focused:
+        if focused and getattr(window, "urgent", False):
+            window.app.x11_surface.set_urgency_hint(window.widget.get_surface(), False)
+            window.urgent = False
         window.session.system_event("focus" if focused else "blur", {})
     if previous[2] != scale:
         window.session.system_event("scale-change", {"scaleFactor": scale})

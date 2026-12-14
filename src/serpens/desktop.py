@@ -124,7 +124,9 @@ def validate(action, value):
     if action == "set-zoom":
         return type(value) in (float, int) and isfinite(value) and 0.25 <= value <= 5
     if action == "set-progress-bar":
-        return isinstance(value, dict) and set(value) == {"state", "progress"} and type(value["progress"]) is int
+        return (isinstance(value, dict) and set(value) == {"state", "progress"}
+                and value["state"] in ("none", "normal", "paused", "error", "indeterminate")
+                and type(value["progress"]) is int and 0 <= value["progress"] <= 100)
     if action == "set-size-constraints":
         if not isinstance(value, dict) or set(value) != {"min", "max"}:
             return False
