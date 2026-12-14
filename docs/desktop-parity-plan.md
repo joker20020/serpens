@@ -8,7 +8,8 @@
 
 - **阶段 7**　已接入[文档清理、UI 调度、定向事件与 Python 服务](plugins.md#开发版的文档生命周期与-python-服务)、安装身份和批量授权。两个插件共用的集成样例、通知与打开请求仍待后续阶段验证。
 - **阶段 8**　[Windows 快捷键插件](global-shortcut.md)和[托盘恢复示例](../examples/global-shortcut/)可用本地产物安装。[双模式测试](../tests/e2e/test_global_shortcut.py)覆盖独立进程占用、批量回滚、跨窗口隔离、重载与退出释放。按下事件通过线程消息验证，真实键盘失焦触发与按住去重待手测。当前仅支持 `Pressed`，释放事件与其他平台仍待实现。
-- **下一步**　阶段 9 优先验证安装器语言、许可和范围，阶段 10 接入文件与协议激活，阶段 11 完成通知及联合验收。
+- **阶段 9**　[Windows 安装器](windows-installer.md)已接入简体中文、英文、按语言选择许可、基于摘要确认和安装范围选择。已验证当前用户双模式安装及拒绝、修复、回滚和卸载。[全机与当前用户流水线](../.github/workflows/windows-installer.yml)单独验收两个范围。Windows 11 的 UAC 交互、跨账户启动仍待验证。
+- **下一步**　阶段 10 接入文件与协议激活，阶段 11 完成通知及联合验收。
 
 ## 交付顺序
 
@@ -89,7 +90,7 @@ Windows 先用 [RegisterHotKey](https://learn.microsoft.com/en-us/windows/win32/
 
 参考 [Tauri Windows 安装器](https://v2.tauri.app/distribute/windows-installer/)和[打包配置](https://v2.tauri.app/reference/config/)。将 [build_windows.py](../src/serpens/build_windows.py) 内的配置解析、NSIS 页面生成和系统注册拆开。保留现有 WebView2 引导、快捷方式选择、完成后启动和失败回滚。
 
-下列 TOML 是阶段 9–10 的配置草案。语言、文件类型、协议和路径都来自应用项目。旧项目省略新配置时，保持当前用户安装、现有界面语言、无许可页和无关联。
+下列 TOML 中的安装器与许可已接入开发版，文件关联和协议仍为阶段 10 的草案。语言、文件类型、协议和路径都来自应用项目。旧项目省略新配置时，保持当前用户安装、现有界面语言、无许可页和无关联。
 
 ```toml
 [build.windows.installer]
@@ -123,7 +124,7 @@ hosts = ["open"]
 | 9.3 安装范围 | `currentUser` 为默认，使用本地应用目录和 HKCU。`perMachine` 使用 Program Files、HKLM 和公共快捷方式。`both` 在安装时选择。仅在需要机器级写入时请求提升，启动应用时恢复普通用户身份 | 标准用户安装不弹提升提示。选择全机安装后验证同意、拒绝及第二账户启动。用户数据按账户隔离。静默双范围首装缺少范围须给出明确错误 |
 | 9.4 升级与卸载 | 同步修改[更新插件](../plugins/updater/src/serpens_updater/install.py)对活动安装的识别，兼容旧版仅 HKCU 的记录。升级沿用原范围、语言和快捷方式，静默更新无法取得许可或提升时保留旧版并提示交互安装 | 两种范围都跑首装、覆盖升级、同版修复、失败回滚、卸载。发现不同范围的既有安装时停止并给出迁移指引。卸载保留个人数据及其他安装拥有的注册 |
 
-保留现有静默开关 `/S`，拟增加 `/SERPENS-LANG=<语言>`、`/SERPENS-SCOPE=currentUser|perMachine` 和 `/SERPENS-ACCEPT-LICENSE=<摘要>`。构建产物旁输出各语言对应的协议摘要，供自动部署核对。范围值必须属于构建时允许的集合。未知语言、范围冲突、未接受协议和提升被拒绝分别给出可区分的失败结果。
+保留现有静默开关 `/S`，开发版已增加 `/SERPENS-LANG=<语言>`、`/SERPENS-SCOPE=currentUser|perMachine` 和 `/SERPENS-ACCEPT-LICENSE=<摘要>`。构建产物旁输出各语言对应的协议摘要，供自动部署核对。范围值必须属于构建时允许的集合。未知语言、范围冲突、未接受协议和提升被拒绝分别给出可区分的失败结果。
 
 先为 [NSIS 生成测试](../tests/contracts/test_windows_installer.py)和[更新测试](../tests/contracts/test_updater.py)补充旧清单兼容与非法设置用例，再用真实 NSIS 编译。在隔离的 Windows 测试机上扩展[安装验收脚本](../scripts/verify-windows-install.ps1)。交互流程核对向导和取消路径，静默流程核对退出码、文件、注册记录和日志。
 

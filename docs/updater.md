@@ -101,7 +101,7 @@ uv run --no-sync python -m serpens_updater sign --private-key ../serpens-update-
 
 | 平台 | 安装流程 |
 | --- | --- |
-| Windows 11 x64 | 使用本版本 Serpens 构建的 NSIS 安装器。安装进程等待旧应用退出，核对当前用户注册的旧版本目录，然后替换安装并启动新版本 |
+| Windows 11 x64 | 开发版核对 HKCU 与 64 位 HKLM 的活动目录、版本和范围，兼容仅有 HKCU 记录的旧版。当前用户更新默认静默，全机更新使用交互提升。安装进程等待旧应用退出并再次核对活动目录。更新插件不代替用户接受新许可。详见[安装与升级](windows-installer.md#许可与升级) |
 | Ubuntu 24.04 x86_64 | 使用系统 `pkexec` 和有认证代理的图形会话。插件核对 deb 的包名、版本、架构，用系统 `apt-get` 安装，随后重新启动应用。安装进程日志写入应用数据目录的 `updates/last-install.log` |
 
 开发模式可预览检查与下载。安装交接需要实际安装的应用。UI 和插件权限的背景见 [IPC 与权限边界](ipc-security.md)。设计参考了静态签名端点和退出后安装流程。[Tauri Updater](https://v2.tauri.app/plugin/updater/) · [Electron autoUpdater](https://www.electronjs.org/docs/latest/api/auto-updater/) · [Ubuntu pkexec](https://manpages.ubuntu.com/manpages/noble/man1/pkexec.1.html)

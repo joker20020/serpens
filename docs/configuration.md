@@ -33,7 +33,7 @@ isolation_host = "policy.notebook.invalid"
 
 ## 开发版应用身份
 
-`app.identifier` 可选，用于平台身份、应用信息查询和 doctor 输出，省略时沿用 `app.id`。由点分隔的各段须以英文字母开头，其余字符可用字母、数字、下划线和连字符，总长最多 128。跨版本应保持此值不变。`app.id` 继续决定数据目录和包名。构建清单通过 `installation` 记录 identifier、format 和 scope，当前 NSIS 按当前用户安装，deb 为系统安装，目录产物为 portable。
+`app.identifier` 可选，用于平台身份、应用信息查询和 doctor 输出，省略时沿用 `app.id`。由点分隔的各段须以英文字母开头，其余字符可用字母、数字、下划线和连字符，总长最多 128。跨版本应保持此值不变。`app.id` 继续决定数据目录和包名。构建清单通过 `installation` 记录 identifier、format 和 scope，NSIS 的 scope 表示构建允许的范围，实际选择保存在卸载注册项中。deb 为系统安装，目录产物为 portable。
 
 ## 开发版窗口设置
 
@@ -67,6 +67,8 @@ isolation_host = "policy.notebook.invalid"
 最后两项使用 0.3.0 模板在 `sdk/bridge.js` 和 `sdk/desktop.js` 中写入的标记。旧应用升级时可对照新项目合并这两个文件，保留自己的定制。TypeScript 包直接使用当前页面的桥。IPC 协议版本、单条消息 64 KiB 上限和身份校验规则由框架统一维护。
 
 ## 打包与系统组件
+
+开发版可在 `[build.windows.installer]` 中配置简体中文、英文、语言选择框、翻译和安装范围，在 `[build.license]` 中声明许可文本和确认规则。旧项目默认英文、当前用户安装并跳过许可页。详见 [Windows 安装器配置](windows-installer.md)。
 
 ```toml
 [build]

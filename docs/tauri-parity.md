@@ -1,6 +1,6 @@
 # Serpens 与 Tauri 2 桌面能力对照
 
-核对日期为 2026-12-14。基线为 [Tauri 2 文档](https://v2.tauri.org.cn/)、[12 个 JavaScript 模块](https://v2.tauri.app/reference/javascript/api/)、[官方插件和功能目录](https://v2.tauri.app/plugin/)及[项目配置](https://v2.tauri.app/reference/config/)。范围包括 Windows 11、Ubuntu 24.04 的 Wayland 与 X11、macOS。移动端暂缓。
+最近一次更新为 2026-12-15。基线为 [Tauri 2 文档](https://v2.tauri.org.cn/)、[12 个 JavaScript 模块](https://v2.tauri.app/reference/javascript/api/)、[官方插件和功能目录](https://v2.tauri.app/plugin/)及[项目配置](https://v2.tauri.app/reference/config/)。范围包括 Windows 11、Ubuntu 24.04 的 Wayland 与 X11、macOS。移动端暂缓。
 
 **六个领域均有缺口。** 此表按公开能力核对当前源码，不能据此推断与 Tauri 的包名、调用签名、返回模型或 ABI 兼容。0.3.0 公开包只包含 core、event、path 三个前端子路径。下文的窗口操作、应用信息、托盘自定义菜单项和 macOS 开发宿主属于后续开发版。
 
@@ -144,7 +144,9 @@
 | deb、桌面入口和升级 | 不适用 | 有 | 不适用 | — |
 | AppImage、RPM、Flatpak、Snap、AUR 等分发 | 不适用 | 缺 | 不适用 | [18](desktop-parity-plan.md#p18) |
 | .app、DMG、签名、公证和 App Store | 不适用 | 不适用 | 缺 | [12](desktop-parity-plan.md#p12)、[18](desktop-parity-plan.md#p18) |
-| 安装器多语言、许可证、文件关联、协议、安装范围选择 | 缺 | 缺 | 缺 | [9](desktop-parity-plan.md#p9)、[10](desktop-parity-plan.md#p10)、[12](desktop-parity-plan.md#p12)、[18](desktop-parity-plan.md#p18) |
+| [安装器多语言与许可](windows-installer.md) | 部分，简体中文和英文、本地化许可、静默摘要确认 | 缺 | 缺 | [9](desktop-parity-plan.md#p9)、[12](desktop-parity-plan.md#p12) |
+| 安装范围选择 | 部分，已接入当前用户、全机和安装时选择，UAC 与第二账户待验 | 缺 | 缺 | [9](desktop-parity-plan.md#p9)、[12](desktop-parity-plan.md#p12) |
+| 文件关联与自定义协议 | 缺 | 缺 | 缺 | [10](desktop-parity-plan.md#p10)、[12](desktop-parity-plan.md#p12)、[18](desktop-parity-plan.md#p18) |
 | 更新清单签名与验证 | 有 | 有 | 缺 | [16](desktop-parity-plan.md#p16)、[18](desktop-parity-plan.md#p18) |
 | 原生宿主自动测试 | 有 | 有 | 部分 | [12](desktop-parity-plan.md#p12) |
 | 通用 WebDriver、面向应用作者的测试 SDK | 缺 | 缺 | 缺 | [17](desktop-parity-plan.md#p17) |
