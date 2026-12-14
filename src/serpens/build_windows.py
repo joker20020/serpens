@@ -294,6 +294,11 @@ register_open:
   IfErrors restore_values
   StrCmp $0 0 0 restore_values
 registered_open:
+  StrCmp $Scope "currentUser" 0 skip_migration
+  StrCmp $PreviousPayload "" skip_migration
+  IfFileExists "$INSTDIR\{payload}\runtime\Lib\site-packages\serpens\distribution\cleanup.py" 0 skip_migration
+  ExecWait '"$INSTDIR\{payload}\runtime\python.exe" -I -B -m serpens.distribution.cleanup upgrade "$PreviousPayload"' $0
+skip_migration:
   Delete "$INSTDIR\Uninstall.previous.exe"
   ClearErrors
   !insertmacro ApplyShortcut ${{StartMenu}} "StartMenuShortcut" "$SMPROGRAMS" $OldStartTarget $StartTarget
@@ -341,6 +346,11 @@ cannot_remove:
   SetErrorLevel 3
   Abort
 removed_open:
+  ; Cache removal is best effort. Never prevent uninstall for a locked browser cache.
+  IfFileExists "$INSTDIR\{payload}\runtime\Lib\site-packages\serpens\distribution\cleanup.py" 0 skip_cache
+  ExecWait '"$INSTDIR\{payload}\runtime\python.exe" -I -B -m serpens.distribution.cleanup $Scope' $0
+skip_cache:
+  ClearErrors
   !insertmacro ReadTarget "StartMenuShortcut" 1 $OldStartTarget
   !insertmacro ReadTarget "DesktopShortcut" 0 $OldDesktopTarget
   StrCmp $OldStartTarget "-" +2

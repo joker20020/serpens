@@ -15,3 +15,12 @@ __pycache__/
 !.env.example
 .npmrc
 .pypirc
+*.pfx
+*.p12
+*.key
+*.mobileprovision
+*.provisionprofile
+*.cer
+*.p8
+*.pem
+*.local.env

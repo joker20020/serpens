@@ -98,9 +98,11 @@ def _host(config, app, profile, loader, plugins, *, visible=False):
     return LinuxApp(config.root, profile, config.mode, **options)
 
 
-def _launch(config, plan, app, profile, loader, *, verify=False, inbox=None):
+def _launch(config, plan, app, profile, loader, *, verify=False, inbox=None, devtools=False):
     with plan.activate(app) as plugins:
-        with _host(config, app, profile, loader, plugins, visible=not verify) as host:
+        host = _host(config, app, profile, loader, plugins, visible=not verify)
+        host.devtools = devtools
+        with host:
             if verify:
                 if not config.verify:
                     raise ValueError("The project has no app.verify release check")
@@ -139,10 +141,13 @@ def installed_main(bundle):
     action.add_argument("--verify", action="store_true")
     action.add_argument("--check-runtime", action="store_true")
     action.add_argument("--ensure-runtime", action="store_true")
+    action.add_argument("--serpens-clean-cache", action="store_true")
+    action.add_argument("--serpens-uninstall-cleanup", action="store_true")
     parser.add_argument("--profile", type=Path)
     parser.add_argument("--report", type=Path)
     # Shell data never goes through the maintenance option parser.
-    external = sys.argv[1:2] == ["--serpens-open"]
+    business = sys.argv[1:2] == ["--serpens-args"]
+    external = business or sys.argv[1:2] == ["--serpens-open"]
     args = parser.parse_args([] if external else None)
     try:
         if args.check_runtime or args.ensure_runtime:
@@ -158,15 +163,29 @@ def installed_main(bundle):
             return 0
         manifest = json.loads((bundle / "manifest.json").read_text(encoding="utf-8"))
         config = ProjectConfig.load(bundle / "app", mode=manifest["mode"])
-        if external and sys.argv[2:3] == ["notification"]:
+        if args.serpens_clean_cache or args.serpens_uninstall_cleanup:
+            from serpens.distribution.cleanup import clean_data
+            if args.serpens_uninstall_cleanup and "autostart" in dict(config.plugins):
+                from serpens.extensions.launch import remove_autostart
+                remove_autostart(config)
+            clean_data(config, _data_home())
+            return 0
+        if business and ("cli", "serpens-cli") not in config.plugins:
+            return 10
+        if sys.platform != "win32":
+            from serpens.distribution.activation import launch
+            values = ["arguments", *sys.argv[2:]] if business else sys.argv[2:] if external else None
+            return launch(bundle, config, args, values, _run_installed, _data_home())
+        if business:
+            from serpens.extensions.launch import parse_arguments
+            events = [parse_arguments(config, sys.argv[2:])]
+        elif external and sys.argv[2:3] == ["notification"]:
             if not notifications_enabled(config) or len(sys.argv) != 4 or sys.platform != "win32":
                 return 10
             from serpens_notifications import claim
             events = [claim(config, sys.argv[3])]
         else:
             events = parse_open(config, sys.argv[2:]) if external else []
-        if external and sys.platform != "win32":
-            return 10
         if not args.doctor and not args.verify and sys.platform == "win32" and (
                 events or config.activation.single_instance):
             directory = _data_home() / config.package_id / "activation" if config.activation.single_instance else None
@@ -212,6 +231,18 @@ def _run_installed(bundle, config, args, inbox):
 
 
 def main() -> int:
+    if sys.argv[1:2] == ["icon"]:
+        from serpens.tooling.build import make_icons
+        options = ArgumentParser(prog="serpens icon")
+        options.add_argument("source", type=Path)
+        options.add_argument("--output", type=Path, default=Path("icons"))
+        icon = options.parse_args(sys.argv[2:])
+        try:
+            print(make_icons(icon.source, icon.output))
+            return 0
+        except (OSError, ValueError) as error:
+            _display_error(error)
+            return 1
     if sys.argv[1:2] == ["init"]:
         from serpens.scaffold import main as initialize
 
@@ -226,10 +257,15 @@ def main() -> int:
     parser.add_argument("action", choices=("dev", "doctor", "build"))
     parser.add_argument("--project", type=Path, default=Path.cwd())
     parser.add_argument("--mode", choices=("brownfield", "isolation"))
-    parser.add_argument("--format", choices=("bundle", "installer", "deb"))
+    parser.add_argument("--format", choices=("bundle", "installer", "deb", "app", "dmg", "pkg", "mas", "appimage",
+                                                  "rpm", "flatpak", "snap", "aur", "msi", "msix"))
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--dev-profile", type=Path)
+    parser.add_argument("--devtools", action="store_true", help="Enable the Windows development inspector")
     parser.add_argument("--verify", action="store_true", help="Run the app's native smoke check with dev")
     args = parser.parse_args()
+    if (args.devtools or args.dev_profile) and args.action != "dev":
+        parser.error("--devtools requires dev")
     if args.verify and args.action != "dev":
         parser.error("--verify is only supported by dev")
     try:
@@ -259,20 +295,19 @@ def main() -> int:
         elif args.action == "build":
             from serpens.bundle import build
 
-            if target == "macos":
-                raise ValueError("The macOS development host does not yet support application packaging")
-            format = args.format or ("installer" if target == "windows" else "deb")
+            format = args.format or {"windows": "installer", "macos": "app", "linux": "deb"}[target]
             print(build(config, plan, args.output or Path(config.build.output_dir), format, loader))
         else:
             if target == "windows":
                 from serpens.host.webview2_runtime import ensure_runtime
 
                 ensure_runtime(loader, config.webview2)
-            report = _launch(config, plan, app, config.root / ".serpens" / "desktop", loader, verify=args.verify)
+            profile = args.dev_profile or config.root / ".serpens" / "desktop"
+            report = _launch(config, plan, app, profile, loader, verify=args.verify, devtools=args.devtools)
             if args.verify:
                 print(json.dumps(report, ensure_ascii=True))
         return 0
-    except (AttributeError, ImportError, OSError, TypeError, ValueError, TimeoutError) as error:
+    except (AttributeError, ImportError, OSError, TypeError, ValueError, TimeoutError, subprocess.SubprocessError) as error:
         _display_error(error)
         return 1
 

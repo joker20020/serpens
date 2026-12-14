@@ -16,7 +16,7 @@ import tempfile
 from serpens._files import publish_directory
 
 
-_local = {".git", ".venv", ".serpens", ".artifacts", ".pytest_cache", "__pycache__"}
+_local = {".git", ".venv", ".serpens", ".artifacts", ".pytest_cache", "__pycache__", "node_modules", ".env", ".npmrc", ".pypirc", "release.local.toml"}
 _serpens_pth = {"_editable_impl_serpens.pth", "_editable_impl_serpens_desktop.pth"}
 _launcher = """from pathlib import Path
 import site
@@ -26,7 +26,10 @@ ROOT = Path(__file__).resolve().parent
 if sys.platform == "linux":
     site.addsitedir(str(ROOT / "runtime" / "lib" / "python3.12" / "site-packages"))
     # Ubuntu supplies the ABI-matched GI bindings and desktop libraries.
-    sys.path.append("/usr/lib/python3/dist-packages")
+    for directory in ("/usr/lib/python3/dist-packages", "/usr/lib/python3.12/site-packages",
+                      "/usr/lib64/python3.12/site-packages"):
+        if (Path(directory) / "gi").is_dir() and directory not in sys.path:
+            sys.path.append(directory)
 
 from serpens.__main__ import installed_main
 raise SystemExit(installed_main(ROOT))
@@ -38,7 +41,10 @@ def _copy(source, target, *, exclude=(), omit=None, check_links=True):
         ignored = set()
         for name in names:
             path = Path(directory) / name
-            if name in exclude or path == omit or name.endswith((".pyc", ".pyo")):
+            if (name in exclude or path == omit or name.endswith((".pyc", ".pyo"))
+                    or exclude is _local and (name.startswith(".env.") or name.lower().endswith(
+                        (".pfx", ".p12", ".key", ".p8", ".pem", ".mobileprovision", ".provisionprofile", ".local.env")
+                    ))):
                 ignored.add(name)
             elif check_links and path.is_symlink():
                 raise ValueError(f"Cannot bundle symbolic link {path}. Include its contents explicitly.")
@@ -145,6 +151,8 @@ def stage(config, plan, bundle, *, loader=None, omit=None, format="bundle"):
     bundle.mkdir()
     _runtime(bundle / "runtime", site, system)
     copy_project(config.root, bundle / "app", omit=omit)
+    from serpens.tooling.build import validate_payload
+    validate_payload(config, bundle / "app")
     if system == "windows":
         (bundle / "tools").mkdir()
         shutil.copy2(loader, bundle / "tools" / "WebView2Loader.dll")
@@ -168,6 +176,18 @@ def stage(config, plan, bundle, *, loader=None, omit=None, format="bundle"):
 
 
 def build(config, plan, output, format, loader):
+    from serpens.tooling.build import hook, validate_payload
+    hook(config, "before_build", format, output.resolve())
+    validate_payload(config)
+    artifact = _build(config, plan, output, format, loader)
+    if sys.platform == "win32" and format in ("installer", "msi", "msix"):
+        from serpens.distribution.windows import signed
+        signed(artifact)
+    hook(config, "after_build", format, artifact)
+    return artifact
+
+
+def _build(config, plan, output, format, loader):
     from serpens.notification_identity import enabled, load_plugin
     if enabled(config):
         load_plugin(plan).Settings(config)
@@ -175,6 +195,9 @@ def build(config, plan, output, format, loader):
     if output == config.root:
         raise ValueError("Use a separate output directory inside or outside the project")
     output.mkdir(parents=True, exist_ok=True)
+    if sys.platform == "darwin":
+        from serpens.distribution.macos import build_macos
+        return build_macos(config, plan, output, format)
     name = f"{config.package_id}-{config.version}-{config.mode}"
     with tempfile.TemporaryDirectory(prefix=".staging-", dir=output) as directory:
         bundle = Path(directory) / "bundle"
@@ -188,6 +211,12 @@ def build(config, plan, output, format, loader):
             icon = config.windows_icon.relative_to(config.root) if config.windows_icon is not None else None
             return build_installer(bundle, output / f"{name}-setup.exe", config.package_id, config.version,
                                    title=config.title, icon=icon, settings=config.build, notifications=enabled(config))
+        if sys.platform == "linux" and format in ("appimage", "rpm", "flatpak", "snap", "aur"):
+            from serpens.distribution.linux import build_linux
+            return build_linux(config, bundle, output, format)
+        if sys.platform == "win32" and format in ("msi", "msix"):
+            from serpens.distribution.windows import build_windows_package
+            return build_windows_package(config, bundle, output, format)
         if sys.platform == "linux" and format == "deb":
             from serpens.build_deb import build_deb
             icon = config.linux_icon.relative_to(config.root) if config.linux_icon is not None else None

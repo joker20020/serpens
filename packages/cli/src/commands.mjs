@@ -111,6 +111,12 @@ export function runDesktop(action, args, cwd = process.cwd()) {
       : "";
     throw new Error(`Run uv sync in ${desktop} to prepare .venv and uv.lock.${ubuntu}`);
   }
+  if (action === "icon") {
+    if (forwarded.length !== 1) throw new Error("icon needs one source image.");
+    execute(interpreter, ["-I", "-m", "serpens", "icon", resolve(cwd, forwarded[0]),
+      "--output", output ?? join(desktop, "icons")], {cwd: desktop});
+    return;
+  }
   if (action === "plugin") {
     execute(interpreter, ["-I", "-m", "serpens", action, ...pluginArguments(forwarded, { desktop, root, cwd })],
       { cwd: desktop });
@@ -123,6 +129,10 @@ export function runDesktop(action, args, cwd = process.cwd()) {
         "print(json.dumps(ProjectConfig.load(Path.cwd(), mode=sys.argv[1] or None).frontend_settings()))",
       mode ?? "",
     ], { cwd: desktop, capture: true }));
+    if (action === "dev" && forwarded.includes("--hmr")) {
+      return import("./dev.mjs").then(({runVite}) => runVite({root, desktop, interpreter, settings,
+        forwarded: forwarded.filter(arg => arg !== "--hmr")}));
+    }
     if (existsSync(join(root, "package.json"))) {
       buildFrontend(root);
       stageAssets(join(root, settings.frontendDist), desktop, settings);

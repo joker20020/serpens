@@ -6,7 +6,8 @@ import { join } from "node:path";
 
 const marker = ".serpens-generated";
 
-function withBridge(html, { mode, sdkOrigin, isolationOrigin }, startup) {
+export function withBridge(html, { mode, sdkOrigin, isolationOrigin }, startup, devOrigin = "") {
+  const dev = devOrigin ? " " + devOrigin : "";
   const head = /<head(?:\s[^>]*)?>/i;
   if (!head.test(html)) {
     throw new Error("The built index.html needs a <head> element.");
@@ -15,9 +16,10 @@ function withBridge(html, { mode, sdkOrigin, isolationOrigin }, startup) {
   const startupOrigin = startup ? ` ${sdkOrigin}` : "";
   const policy = [
     "default-src 'none'",
-    `script-src 'self' ${sdkOrigin}`,
+    `script-src 'self' ${sdkOrigin}${dev}`,
     `style-src 'self' 'unsafe-inline'${startupOrigin}`,
-    `img-src 'self' data:${startupOrigin}`,
+    `img-src 'self' data:${startupOrigin} blob:${dev}`,
+    ...(dev ? [`connect-src ${devOrigin} ${devOrigin.replace("http:", "ws:")}`] : []),
     "font-src 'self' data:",
     `frame-src ${frames}`,
     "base-uri 'none'",
