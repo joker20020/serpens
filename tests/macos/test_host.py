@@ -11,7 +11,17 @@ pytestmark = pytest.mark.skipif(sys.platform != "darwin", reason="requires nativ
 
 
 @pytest.mark.parametrize("mode", ["brownfield", "isolation"])
-def test_mac_host(mode, tmp_path):
+def test_mac_host(mode, tmp_path, monkeypatch):
+    from serpens.host import macos
+
+    serve = macos.webkit_resource
+
+    def observe(host, uri, view):
+        data, mime, status, headers = serve(host, uri, view)
+        print(status, mime, uri.partition("?")[0], flush=True)
+        return data, mime, status, headers
+
+    monkeypatch.setattr(macos, "webkit_resource", observe)
     desktop = create_project(tmp_path / "mac-smoke", template="vanilla", desktop_only=False,
                              framework_wheel=None, npm_cli=None) / "src-serpens"
     project = desktop / "serpens.toml"

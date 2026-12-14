@@ -81,7 +81,8 @@ for selector, types in (
         index: {"type": encoding} for index, encoding in enumerate((b"^v", *types))
     }}
     objc.registerMetaDataForSelector(b"NSObject", selector, {
-        "arguments": {4: {"type": b"@?", "callable": signature}},
+        "retval": {"type": b"v"},
+        "arguments": {2: {"type": b"@"}, 3: {"type": b"@"}, 4: {"type": b"@?", "callable": signature}},
     })
 
 
@@ -106,6 +107,7 @@ class SerpensDelegate(F.NSObject, protocols=[
     def webView_stopURLSchemeTask_(self, view, task):
         pass  # Files are returned synchronously, so there is no outstanding I/O.
 
+    @objc.typedSelector(b"v@:@@@?")
     def webView_decidePolicyForNavigationAction_decisionHandler_(self, view, navigation, decide):
         window = self.owner
         frame = navigation.targetFrame()
@@ -128,6 +130,7 @@ class SerpensDelegate(F.NSObject, protocols=[
         self.owner.revoke_session()
         self.owner.app.error = RuntimeError("WKWebView renderer terminated")
 
+    @objc.typedSelector(b"v@:@@@?")
     def userContentController_didReceiveScriptMessage_replyHandler_(self, controller, message, callback):
         window = self.owner
         reply = _Reply(callback)
