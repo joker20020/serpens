@@ -11,23 +11,28 @@ pytestmark = pytest.mark.skipif(sys.platform != "darwin", reason="requires nativ
 
 
 @pytest.mark.parametrize("mode", ["brownfield", "isolation"])
-def test_mac_host(mode, tmp_path, monkeypatch):
-    from serpens.host import macos
-
-    serve = macos.webkit_resource
-
-    def observe(host, uri, view):
-        data, mime, status, headers = serve(host, uri, view)
-        print(status, mime, uri.partition("?")[0], flush=True)
-        return data, mime, status, headers
-
-    monkeypatch.setattr(macos, "webkit_resource", observe)
+@pytest.mark.parametrize("custom", [False, True], ids=["native-menu", "webview-menu"])
+def test_mac_host(mode, custom, tmp_path):
     desktop = create_project(tmp_path / "mac-smoke", template="vanilla", desktop_only=False,
                              framework_wheel=None, npm_cli=None) / "src-serpens"
     project = desktop / "serpens.toml"
-    project.write_text(project.read_text().replace("[app]", "[app]\ndecorations = false\nminimize_to_tray = true"))
+    settings = project.read_text().replace("[app]", "[app]\ndecorations = false\nminimize_to_tray = true")
+    if custom:
+        settings = settings.replace('windows = ["main"]', 'windows = ["main", "popup"]')
+        settings += '\n[app.tray]\nmenu_window = "popup"\n'
+    project.write_text(settings)
     with (desktop / "capabilities.toml").open("a") as file:
         file.write('\n[[capabilities.grants]]\npermission = "serpens:window-control"\nallow = ["is-decorated"]\n')
+        if custom:
+            file.write("""
+[[capabilities]]
+windows = ["popup"]
+platforms = ["macos"]
+origin = "app"
+[[capabilities.grants]]
+permission = "serpens:tray-action"
+allow = ["open", "dismiss"]
+""")
     config = ProjectConfig.load(desktop, mode=mode)
     app = load_app(config)
     assert app.paths.app_data_dir().name == "mac-smoke"
@@ -41,7 +46,23 @@ def test_mac_host(mode, tmp_path, monkeypatch):
                             ".catch(e=>e.message)") == "PERMISSION_DENIED"
             assert main.run("await window.serpens.invoke('serpens.window.control',"
                             "{action:'is-decorated',value:''})") is False
+            original = main.session.id
             main.minimize_to_tray()
             assert main.tray is not None and not main.widget.isVisible()
-            main.restore_from_tray()
+            if custom:
+                popup = host.windows["popup"]
+                assert not popup.widget.isVisible()
+                assert not popup.control("is-decorated", None)
+                action = "await window.serpens.invoke('serpens.tray.action',{action:'%s'}).catch(e=>e.message)"
+                assert main.run(action % "open") == "PERMISSION_DENIED"
+                assert popup.run(action % "exit") == "PERMISSION_DENIED"
+                for name in ("dismiss", "open"):
+                    main.tray.button().performClick_(None)
+                    assert popup.widget.isVisible()
+                    assert popup.run(action % name) is True
+                    assert not popup.widget.isVisible()
+            else:
+                assert main.tray.menu().numberOfItems() == 2
+                main.tray.menu().performActionForItemAtIndex_(0)
             assert main.tray is None and main.widget.isVisible()
+            assert main.session.id == original
