@@ -1,0 +1,35 @@
+id = "shortcuts"
+plugin_api = 1
+command_api = 1
+platforms = ["windows"]
+
+[commands."shortcuts.register"]
+input = { type = "object", properties = { actions = { type = "array" } }, required = ["actions"], additionalProperties = false }
+output = { type = "object", properties = { ok = { type = "boolean" }, code = { type = "string" } }, required = ["ok", "code"], additionalProperties = false }
+
+[permissions."shortcuts:register"]
+commands = ["shortcuts.register"]
+scope = { kind = "each-of", argument = "actions" }
+
+[commands."shortcuts.unregister"]
+input = { type = "object", properties = { actions = { type = "array" } }, required = ["actions"], additionalProperties = false }
+output = { type = "object", properties = { ok = { type = "boolean" }, code = { type = "string" } }, required = ["ok", "code"], additionalProperties = false }
+
+[permissions."shortcuts:unregister"]
+commands = ["shortcuts.unregister"]
+scope = { kind = "each-of", argument = "actions" }
+
+[commands."shortcuts.is_registered"]
+input = { type = "object", properties = { action = { type = "string" } }, required = ["action"], additionalProperties = false }
+output = { type = "object", properties = { registered = { type = "boolean" } }, required = ["registered"], additionalProperties = false }
+
+[permissions."shortcuts:query"]
+commands = ["shortcuts.is_registered"]
+scope = { kind = "exact-set", argument = "action" }
+
+[events."shortcuts.triggered"]
+payload = { type = "object", properties = { action = { type = "string" }, shortcut = { type = "string" }, state = { type = "string" }, id = { type = "integer" } }, required = ["action", "shortcut", "state", "id"], additionalProperties = false }
+
+[permissions."shortcuts:listen"]
+events = ["shortcuts.triggered"]
+scope = { kind = "exact-set", argument = "action" }

@@ -96,7 +96,7 @@
 
 ## 5. 插件与官方扩展
 
-按 [Tauri 官方插件目录](https://v2.tauri.app/plugin/) 核对 30 项。26 个桌面条目中，4 项有部分对应能力，22 项缺少相应插件，另有 4 个移动端条目暂缓。Serpens 有 [插件发现、依赖排序、权限、命令、事件和生命周期](plugins.md)，可用 CLI 安装本地 wheel 或发行包。[插件回归](../tests/e2e/test_extensions.py) 覆盖可选 Python 工作进程和退出清理。macOS 插件平台声明已接入，现有插件仍须独立声明 macOS 支持。
+按 [Tauri 官方插件目录](https://v2.tauri.app/plugin/) 核对 30 项。26 个桌面条目中，5 项有部分对应能力，21 项缺少相应插件，另有 4 个移动端条目暂缓。Serpens 有 [插件发现、依赖排序、权限、命令、事件和生命周期](plugins.md)，可用 CLI 安装本地 wheel 或发行包。[插件回归](../tests/e2e/test_extensions.py) 覆盖可选 Python 工作进程和退出清理。macOS 插件平台声明已接入，现有插件仍须独立声明 macOS 支持。
 
 | 官方插件 | 桌面覆盖 | 对应实现或缺口 | 计划阶段 |
 | --- | --- | --- | --- |
@@ -107,7 +107,7 @@
 | Dialog | 缺 | 文件、文件夹和消息框 | [16](desktop-parity-plan.md#p16) |
 | File System | 缺 | 目录授权之外的文件操作及监听 | [16](desktop-parity-plan.md#p16) |
 | Geolocation | 缺 | 定位与系统授权 | [16](desktop-parity-plan.md#p16) |
-| Global Shortcut | 缺 | 系统级快捷键注册及释放 | [8](desktop-parity-plan.md#p8)、[12](desktop-parity-plan.md#p12) |
+| Global Shortcut | 部分 | [Windows 开发版](global-shortcut.md)支持按动作批量注册、查询、注销和按下事件。真实按键待验，缺释放事件及 Ubuntu、macOS 后端 | [8](desktop-parity-plan.md#p8)、[12](desktop-parity-plan.md#p12) |
 | HTTP Client | 缺 | 通用带作用域的网络客户端 | [16](desktop-parity-plan.md#p16) |
 | Localhost | 缺 | 本地 HTTP 静态资源服务器 | [16](desktop-parity-plan.md#p16) |
 | Logging | 缺 | 持久化、轮转和前端日志；诊断跟踪只覆盖 IPC | [16](desktop-parity-plan.md#p16) |

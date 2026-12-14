@@ -54,6 +54,7 @@ class Operation:
     fields: dict[str, type]
     output: dict[str, type] | None = None
     worker: WorkerEntry | None = None
+    each_scope: bool = False
 
 
 @dataclass(frozen=True)
@@ -149,16 +150,19 @@ def _descriptor(plugin_id, distribution, platform, process_commands):
         if not permission.startswith(plugin_id + ":"):
             raise ValueError(f"Invalid plugin permission namespace: {permission}")
         scope = declaration["scope"]
-        if scope["kind"] != "exact-set":
+        if scope["kind"] not in {"exact-set", "each-of"}:
             raise ValueError(f"Unsupported scope for {permission}")
+        batch = scope["kind"] == "each-of"
         for kind, source in (("commands", commands), ("events", events)):
             for name in _list(declaration.get(kind, []), kind):
                 fields, output = source[name]
-                if name in operations[kind] or fields.get(scope["argument"]) is not str:
+                if batch and (kind != "commands" or name in workers):
+                    raise ValueError("Batch permissions require in-process commands")
+                if name in operations[kind] or fields.get(scope["argument"]) is not (list if batch else str):
                     raise ValueError(f"Invalid or duplicate permission mapping for {name}")
                 worker, use_process = workers.get(name, (None, False)) if kind == "commands" else (None, False)
                 operations[kind][name] = Operation(permission, scope["argument"], fields, output,
-                                                   worker if use_process else None)
+                                                   worker if use_process else None, batch)
     if operations["commands"].keys() != commands.keys() or operations["events"].keys() != events.keys():
         raise ValueError(f"Every operation on {plugin_id} needs a permission")
     groups = {}
@@ -200,6 +204,7 @@ class PluginContext:
             operation.permission, operation.scope, operation.fields,
             handler if operation.worker is None else None,
             with_context if operation.worker is None else False, operation.output, operation.worker,
+            each_scope=operation.each_scope,
         )
 
     def on_close(self, callback):

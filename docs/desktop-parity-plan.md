@@ -1,8 +1,14 @@
 # Serpens 桌面能力补齐计划
 
-本计划接续[首版阶段 0–6](implementation-plan.md)，以 `a23566b` 的[桌面能力对照表](tauri-parity.md)为起点。下文均为拟实现的行为、包名和配置，不能直接用于已发布版本。现有功能状态以对照表为准。
+本计划接续[首版阶段 0–6](implementation-plan.md)，以 `a23566b` 的[桌面能力对照表](tauri-parity.md)为起点。下文描述目标行为，开发版进展单独标注。请勿直接将计划配置用于已发布版本。现有功能状态以对照表为准。
 
 **首批交付两个插件和五项安装器能力。** 在 Windows 11 x64 上先做出一个可安装的演示应用。用户可以选择安装语言和安装范围、查看并接受许可协议、从文件和自定义协议打开应用、用全局快捷键恢复托盘中的窗口，并点击系统通知返回指定页面。随后验证 Ubuntu 24.04 x86_64 的 Wayland、X11 与 macOS 桌面。移动端继续暂缓。
+
+## 开发版进展
+
+- **阶段 7**　已接入[文档清理、UI 调度、定向事件与 Python 服务](plugins.md#开发版的文档生命周期与-python-服务)、安装身份和批量授权。两个插件共用的集成样例、通知与打开请求仍待后续阶段验证。
+- **阶段 8**　[Windows 快捷键插件](global-shortcut.md)和[托盘恢复示例](../examples/global-shortcut/)可用本地产物安装。[双模式测试](../tests/e2e/test_global_shortcut.py)覆盖独立进程占用、批量回滚、跨窗口隔离、重载与退出释放。按下事件通过线程消息验证，真实键盘失焦触发与按住去重待手测。当前仅支持 `Pressed`，释放事件与其他平台仍待实现。
+- **下一步**　阶段 9 优先验证安装器语言、许可和范围，阶段 10 接入文件与协议激活，阶段 11 完成通知及联合验收。
 
 ## 交付顺序
 
@@ -57,13 +63,13 @@ permission = "notifications:send"
 allow = ["reminder"]
 ```
 
-现有插件契约为每条命令指定一个字符串作用域。单项调用分别使用 `action` 和 `category`。批量注册与全部注销须由宿主逐项核对权限及所有权，不能仅授权一个集合名称就放行内部所有动作。先测试中间一项被拒绝时原生调用次数为零，再测试原生注册中途失败时回滚。
+单项作用域使用 `exact-set`，分别读取 `action` 和 `category`。开发版进程内批量命令可用 `each-of`，快捷键注册和注销读取 `actions`。批量注册与全部注销须由宿主逐项核对权限及所有权，不能仅授权一个集合名称就放行内部所有动作。先测试中间一项被拒绝时原生调用次数为零，再测试原生注册中途失败时回滚。
 
 <a id="p8"></a>
 
 ## 阶段 8　Global Shortcut
 
-参考 [Tauri Global Shortcut](https://v2.tauri.app/reference/javascript/global-shortcut/)。拟在 `plugins/global-shortcut/` 交付 `serpens-global-shortcut`，插件 ID 为 `shortcuts`。前端包拟为 `@serpens-app/plugin-global-shortcut`。
+参考 [Tauri Global Shortcut](https://v2.tauri.app/reference/javascript/global-shortcut/)。开发版在 `plugins/global-shortcut/` 提供 `serpens-global-shortcut`，插件 ID 为 `shortcuts`。前端包为 `@serpens-app/plugin-global-shortcut`。
 
 | 任务 | 设计与验收 |
 | --- | --- |

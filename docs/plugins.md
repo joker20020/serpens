@@ -1,6 +1,6 @@
 # 开发和启用插件
 
-仓库提供一个独立的签名更新插件，可作为应用依赖安装。接入和发布方法见[自动更新](updater.md)。
+仓库提供独立的[签名更新插件](updater.md)与[全局快捷键插件](global-shortcut.md)。快捷键插件目前仅供 Windows 开发版使用。
 
 插件可以通过 `ctx.config` 读取当前项目配置。应用完成窗口握手后调用 `app_ready(app, profile)`。后台任务可用传入的 AppHandle 发送事件，或调用 `app.quit()` 请求宿主沿正常生命周期退出。
 
@@ -21,7 +21,7 @@ npm run serpens -- plugin add "/path/to/serpens_notes-0.1.0-py3-none-any.whl"
 
 1. 在发行项目的 `pyproject.toml` 中登记入口点。组名为 `serpens.plugins`，入口名与插件 ID 相同，值指向创建插件实例的零参数工厂。
 2. 在入口模块所属的顶层 Python 包中放置 `serpens-plugin.toml`，和业务资源一起打进 wheel。声明 `id`、`plugin_api = 1`、`command_api = 1`、支持平台以及 `requires_plugins`。后者填写需要先初始化的插件 ID。Python 库依赖仍在发行项目元数据中声明。
-3. 命令和事件使用 `notes.read` 形式的名称。为命令定义 input、output，为事件定义 payload。描述采用封闭对象，所有 properties 均须列入 required，并设置 `additionalProperties = false`。每个操作只能映射到一个权限。权限名使用 `notes:read` 形式，scope 的 `kind` 为 `exact-set`，`argument` 指向字符串字段。
+3. 命令和事件使用 `notes.read` 形式的名称。为命令定义 input、output，为事件定义 payload。描述采用封闭对象，所有 properties 均须列入 required，并设置 `additionalProperties = false`。每个操作只能映射到一个权限。权限名使用 `notes:read` 形式，单项 scope 的 `kind` 为 `exact-set`，`argument` 指向字符串字段。开发版支持宿主进程内命令使用 `each-of` 指向数组字段，数组须由不重复的非空字符串组成且至少有一项。每项都须通过授权，任一失败均不进入处理函数。见[快捷键插件描述](../plugins/global-shortcut/src/serpens_global_shortcut/serpens-plugin.toml)。
 
 ```toml
 [project.entry-points."serpens.plugins"]
@@ -53,6 +53,8 @@ enabled = true
 对使用 `ctx.bind(..., with_context=True)` 的命令，`context.window` 绑定调用命令的文档。`window.run_on_ui(callback)` 调度短同步操作，`window.on_close(callback)` 登记导航和关窗时的逆序清理，`window.emit(topic, payload)` 仅发给该文档的已授权订阅。三者均返回 Future。每个文档的清理函数数量受 `runtime.max_resources` 限制。先等待清理登记成功再分配原生资源。文档失效后排队的操作会失败。
 
 ```python
+import asyncio
+
 async def start(*, action, context):
     window = context.window
     await asyncio.wrap_future(window.on_close(lambda: release(action)))

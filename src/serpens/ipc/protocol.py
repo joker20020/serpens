@@ -28,6 +28,7 @@ class Command:
     result_fields: Mapping[str, type] | None = None
     worker: WorkerEntry | None = None
     nullable: bool = False
+    each_scope: bool = False
 
     def __post_init__(self):
         if self.worker is not None and (self.with_context or self.handler is not None):
@@ -38,7 +39,10 @@ class Command:
             types = dict(self.fields)
         else:
             types = dict.fromkeys(self.fields, str)
-        if types.get(self.scope_argument) is not str:
+        if self.each_scope:
+            if self.worker is not None or types.get(self.scope_argument) is not list:
+                raise ValueError("Batch scope requires a list on an in-process command")
+        elif types.get(self.scope_argument) is not str:
             raise ValueError("Command scope must name a string argument")
         if "context" in types or any(
             kind not in (str, int, float, bool, list, dict, type(None)) for kind in types.values()
@@ -132,7 +136,14 @@ class Session:
                 not _matches_type(args[field], kind) for field, kind in command.fields.items()
             ):
                 return self.error(request, "INVALID_ARGUMENT")
-            if not self.authorize(request, command.permission, args[command.scope_argument]):
+            scope = args[command.scope_argument]
+            if command.each_scope:
+                if (not scope or not all(isinstance(item, str) and item for item in scope)
+                        or len(set(scope)) != len(scope)):
+                    return self.error(request, "INVALID_ARGUMENT")
+                if not all(self.authorize(request, command.permission, item) for item in scope):
+                    return self.error(request, "PERMISSION_DENIED")
+            elif not self.authorize(request, command.permission, scope):
                 return self.error(request, "PERMISSION_DENIED")
             context = CommandContext(self.resources, self.window_handle, self.app_handle)
             for field, kind in command.fields.items():
@@ -143,7 +154,7 @@ class Session:
             if len(self.pending) >= self.runtime.settings.max_pending_commands or not self.runtime.submit(
                 (self.id, request), command.handler, args, context,
                 on_start=lambda: self.record("handler", command_name, request),
-                worker=command.worker, scope=(command.scope_argument, args[command.scope_argument]),
+                worker=command.worker, scope=(command.scope_argument, scope) if command.worker else None,
                 on_worker=lambda stage, task, pid: self.record(stage, command_name, request, task=task, pid=pid),
             ):
                 return self.error(request, "BUSY")

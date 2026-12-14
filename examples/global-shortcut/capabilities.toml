@@ -1,0 +1,28 @@
+[[capabilities]]
+windows = ["main"]
+platforms = ["windows"]
+origin = "app"
+
+[[capabilities.grants]]
+permission = "app:ping"
+allow = ["desktop"]
+
+[[capabilities.grants]]
+permission = "serpens:window-control"
+allow = ["label", "minimize", "unminimize", "set-focus"]
+
+[[capabilities.grants]]
+permission = "shortcuts:register"
+allow = ["restore"]
+
+[[capabilities.grants]]
+permission = "shortcuts:unregister"
+allow = ["restore"]
+
+[[capabilities.grants]]
+permission = "shortcuts:query"
+allow = ["restore"]
+
+[[capabilities.grants]]
+permission = "shortcuts:listen"
+allow = ["restore"]

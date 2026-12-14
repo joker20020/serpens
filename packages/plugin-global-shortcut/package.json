@@ -1,0 +1,26 @@
+{
+  "name": "@serpens-app/plugin-global-shortcut",
+  "version": "0.1.0",
+  "description": "Global shortcuts for Serpens desktop applications",
+  "type": "module",
+  "files": ["dist"],
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" }
+  },
+  "types": "./dist/index.d.ts",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/joker20020/serpens.git",
+    "directory": "packages/plugin-global-shortcut"
+  },
+  "peerDependencies": { "@serpens-app/api": ">=0.4.0" },
+  "devDependencies": {
+    "@serpens-app/api": "file:../api",
+    "typescript": "6.0.3"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "prepack": "npm run build",
+    "test": "npm run build && node --test test/*.test.mjs"
+  }
+}

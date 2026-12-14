@@ -33,6 +33,7 @@ ICORE3 = "a0d6df20-3b92-416d-aa0c-437a9c727857"
 ICORE4 = "20d02d59-6df2-42dc-bd06-f98a694b1302"
 IFRAME2 = "7a6a5834-d185-4dbf-b63f-4a9bc43107d4"
 GWLP_USERDATA = -21
+WM_HOTKEY = 0x0312
 
 
 class WindowsApp:
@@ -211,6 +212,10 @@ class WindowsApp:
             for _ in range(self.config.runtime.ui_batch_size):
                 if not peek_message(c.byref(message), None, 0, 0, 1):  # PM_REMOVE
                     break
+                if message.message == WM_HOTKEY and not message.hWnd:
+                    self.notify_plugins("on_hotkey", message.wParam, message.lParam & 0xffff,
+                                        (message.lParam >> 16) & 0xffff)
+                    continue
                 translate_message(c.byref(message))
                 dispatch_message(c.byref(message))
             while self.retired_frames:

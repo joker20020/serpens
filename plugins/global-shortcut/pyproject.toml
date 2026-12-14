@@ -1,0 +1,13 @@
+[project]
+name = "serpens-global-shortcut"
+version = "0.1.0"
+description = "Application-defined global shortcuts for Serpens"
+requires-python = ">=3.11"
+dependencies = ["serpens-desktop>=0.4.0"]
+
+[project.entry-points."serpens.plugins"]
+shortcuts = "serpens_global_shortcut:Plugin"
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"

@@ -82,5 +82,6 @@ Use the local artifact workflow to test a development build of the framework. [B
 | Desktop paths | [Windows and Ubuntu directory APIs](docs/paths.md) |
 | System tray | [Enable minimize-to-tray and check desktop requirements](docs/development.md#最小化到托盘) |
 | Plugins and workers | [Extension development](docs/plugins.md) |
+| Global shortcuts (Windows preview) | [Plugin guide](docs/global-shortcut.md) and [tray restore example](examples/global-shortcut/) |
 | Application updates | [Signing and serving updates](docs/updater.md) |
 | Contributing | [Development environment, tests and pull requests](CONTRIBUTING.en.md) |
