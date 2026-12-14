@@ -10,6 +10,12 @@ from test_bridge import EXAMPLE, make_app
 def test_linux_window_uses_configured_title_and_icon(native, tmp_path):
     if native.platform != "linux":
         pytest.skip("Requires a GTK desktop.")
+    if native.desktop == "wayland":
+        # Geometry queries on a previous, iconless window must not affect the
+        # Wayland application ID of subsequent windows in this process.
+        with native.running(make_app(native, EXAMPLE, tmp_path / "warmup", native.mode, visible=True)) as first:
+            surface = first.windows["main"].widget.get_surface()
+            assert isinstance(surface, first.wayland_toplevel)
     project = tmp_path / "project"
     shutil.copytree(EXAMPLE, project)
     config = project / "serpens.toml"

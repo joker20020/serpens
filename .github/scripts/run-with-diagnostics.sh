@@ -34,6 +34,9 @@ if "Timed out waiting for document handshake" in log:
 failures = re.findall(r"^(?:ERROR|FAILED) (tests/e2e/\w+\.py::\w+)\b", log, re.MULTILINE)
 if failures:
     findings.append("Failing cases: " + ", ".join(dict.fromkeys(failures)) + ".")
+locations = re.findall(r"(?:src/)?serpens/([\w/]+\.py:\d+): ([\w.]+(?:Error|Exception))\b", log)
+if locations:
+    findings.append("Source: " + ", ".join(dict.fromkeys(f"{path} {kind}" for path, kind in locations)) + ".")
 message = " ".join(findings).replace("%", "%25")
 print(f"::error title=Ubuntu desktop acceptance::{message} See the job log for details.")
 PY

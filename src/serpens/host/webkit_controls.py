@@ -39,7 +39,9 @@ def _gtk(window, action, value):
     widget, view = window.widget, window.view
     display = widget.get_display()
     scale = widget.get_scale_factor()
-    surface = widget.get_surface()
+    surface = widget.get_surface() if action in {
+        "current-monitor", "outer-size", "is-minimized", "start-resize-dragging",
+    } else None
     if action == "available-monitors":
         return [_gtk_monitor(display, item) for item in display.get_monitors()]
     if action == "current-monitor" and surface:

@@ -55,6 +55,13 @@ class LinuxApp(WebKitHost):
         self.actual_desktop = _desktop(Gdk) if self.Gtk.init_check() else None
         if self.actual_desktop is None:
             raise RuntimeError("GTK could not open a Wayland or X11 display")
+        if self.actual_desktop == "wayland":
+            # Load the Wayland type before GTK returns the first surface. PyGObject
+            # caches its wrapper even for a window that does not have an icon.
+            import gi
+            gi.require_version("GdkWayland", "4.0")
+            from gi.repository import GdkWayland
+            self.wayland_toplevel = GdkWayland.WaylandToplevel
         if self.mode == "isolation" and not all(
             (self.config.isolation_dir / name).is_file() for name in ("index.html", "frame.js")
         ):
@@ -251,13 +258,8 @@ class Window(WebKitSession):
         widget.get_surface().set_icon_list([self.app.window_icon])
 
     def set_wayland_application_id(self, widget):
-        import gi
-
-        gi.require_version("GdkWayland", "4.0")
-        from gi.repository import GdkWayland
-
         # The window's Wayland toplevel exists after GTK's default map handler.
-        GdkWayland.WaylandToplevel.set_application_id(widget.get_surface(), self.app.config.package_id)
+        self.app.wayland_toplevel.set_application_id(widget.get_surface(), self.app.config.package_id)
 
     def decide_policy(self, _, decision, kind):
         policy = self.app.WebKit.PolicyDecisionType
