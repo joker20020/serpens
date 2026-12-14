@@ -167,8 +167,8 @@ export async function installMenu() {
 | 能力 | 原生实现与限制 |
 | --- | --- |
 | Windows 11 / WebView2 | 动态顶层窗口、嵌入 WebView、显示器、菜单栏、动态图标、关闭拦截、文件拖放和当前浏览配置管理。显示器热插拔、实际鼠标拖放、DWM 视觉效果及多屏焦点切换仍需交互验收 |
-| Ubuntu / GTK 4 | 动态顶层窗口、从属窗口、可调整大小、缩放、显示器、全屏、动态菜单、状态栏图标和当前浏览数据清理。桌面合成器控制窗口位置，程序不能保证绝对定位。Wayland 和 X11 待原生验收 |
-| macOS / AppKit | 动态顶层窗口、从属窗口、窗口定位与尺寸、缩放、主题、Dock 显隐和角标、标题栏样式、跨工作区显示、`setSimpleFullscreen()` 无边框全屏、菜单、状态栏图标和当前浏览数据清理。角标作用于应用。待原生验收 |
+| Ubuntu / GTK 4 | 动态顶层窗口、从属窗口、可调整大小、缩放、显示器、全屏、动态菜单、状态栏图标和当前浏览数据清理。桌面合成器控制窗口位置，程序不能保证绝对定位。Wayland 和 X11 通过虚拟显示器验收，实体桌面待复核 |
+| macOS / AppKit | 动态顶层窗口、从属窗口、窗口定位与尺寸、缩放、主题、Dock 显隐和角标、标题栏样式、跨工作区显示、`setSimpleFullscreen()` 无边框全屏、菜单、状态栏图标和当前浏览数据清理。角标作用于应用。每项的验证范围见[验收记录](desktop-acceptance.md) |
 | WebKit 宿主 | 支持在非菜单顶层窗口内嵌入一层 WebView，GTK 的嵌入位置不能为负数。GTK 与 AppKit 的拖放验收使用原生文件列表和粘贴板驱动回调，实际鼠标拖放仍需目标桌面验证。未实现的调用返回 `UNSUPPORTED`。已有静态托盘配置不受影响 |
 
 专项验证位于 [WebKit 拖放](../tests/platforms/test_unix_drop.py)、[GTK 与 AppKit](../tests/platforms/test_unix_menus.py)、[Linux D-Bus 托盘](../tests/e2e/test_linux_tray.py)、[Windows E2E](../tests/e2e/test_desktop_controls.py) 和 [前端测试](../packages/api/test/desktop.test.mjs)。在带桌面会话的 Windows 机器运行下列命令。`SERPENS_TEST_NOTIFY_ICON=1` 会请求真实的可见通知区域图标，需要资源管理器运行。

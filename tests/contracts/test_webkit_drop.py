@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from serpens.host.webkit_drop import FileDrop, GtkDrop, attach_gtk, create_cocoa_view, paths, permissions
+from serpens.host.webkit_drop import FileDrop, GtkDrop, attach_gtk, cocoa_paths, create_cocoa_view, paths, permissions
 
 
 def make_window(*allowed):
@@ -71,3 +71,56 @@ def test_gtk_async_preload_and_session_change(stale):
     drag.loaded(GtkDrop.files(files))
     assert drag.drop(GtkDrop.files(files), 5, 6, 2) is not stale
     assert events == ([] if stale else [("drag-drop", {"position": {"x": 10, "y": 12}, "paths": ["/tmp/文件"]})])
+
+
+def test_gtk_deferred_file_list_latest_position_and_detach():
+    window, events = make_window("enter", "over", "leave", "drop")
+    handlers = {}
+    attached = []
+    target = SimpleNamespace(get_value=lambda: None, set_preload=lambda _: None,
+                             set_propagation_phase=lambda _: None)
+
+    class Action(int):
+        COPY = 1
+
+    window.app.Gdk = SimpleNamespace(FileList=SimpleNamespace(__gtype__="files"), DragAction=Action)
+    window.app.Gtk = SimpleNamespace(DropTarget=SimpleNamespace(new=lambda *_: target),
+                                     PropagationPhase=SimpleNamespace(CAPTURE=1))
+    window.listen = lambda obj, name, callback, *_: handlers.update({name: callback})
+    window.view = SimpleNamespace(get_scale_factor=lambda: 2, add_controller=attached.append,
+                                  remove_controller=attached.remove)
+    attach_gtk(window)
+    assert attached == [target]
+    assert handlers["enter"](target, 2, 3) == 1
+    assert handlers["motion"](target, 4, 5) == 1
+    assert not events
+    native = SimpleNamespace(is_native=lambda: True, get_path=lambda: "/tmp/1")
+    files = SimpleNamespace(get_files=lambda: [native])
+    target.get_value = lambda: files
+    handlers["notify::value"](target, None)
+    handlers["notify::value"](target, None)
+    assert events == [("drag-enter", {"position": {"x": 8, "y": 10}, "paths": ["/tmp/1"]})]
+    assert handlers["drop"](target, files, 6, 7)
+    handlers["leave"](target)
+    assert events[-1] == ("drag-drop", {"position": {"x": 12, "y": 14}, "paths": ["/tmp/1"]})
+    window.file_drop.close()
+    assert not attached
+
+
+def test_cocoa_ignores_non_file_remote_and_malformed_urls():
+    from urllib.parse import unquote, urlsplit
+
+    def read(text):
+        parts = urlsplit(text)
+        return SimpleNamespace(isFileURL=lambda: parts.scheme == "file", host=lambda: parts.hostname,
+                               path=lambda: unquote(parts.path))
+
+    def item(url):
+        return SimpleNamespace(stringForType_=lambda _: url)
+
+    board = SimpleNamespace(pasteboardItems=lambda: [
+        item(None), item("https://example.org/foo"), item("file://remote/tmp/file"),
+        item("file:///tmp/a%20b"), item("file://localhost/tmp/c"), item("file:///bad%00name")])
+    sender = SimpleNamespace(draggingPasteboard=lambda: board)
+    framework = SimpleNamespace(NSURL=SimpleNamespace(URLWithString_=read))
+    assert cocoa_paths(sender, framework, "file") == ["/tmp/a b", "/tmp/c"]
