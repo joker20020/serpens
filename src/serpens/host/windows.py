@@ -283,6 +283,7 @@ class Window:
         self.label = label
         self.identity = uuid.uuid4().hex
         self.controller = self.view = self.view4 = None
+        self.controller_visible = None
         self.session = None
         self.frame = None
         self.frame_navigation = None
@@ -401,7 +402,19 @@ class Window:
         show_window(self.hwnd, 5)
         set_foreground(self.hwnd)
         self.menu_focused = win32.foreground_window() == self.hwnd
+        self.sync_visibility()
         return True
+
+    def sync_visibility(self):
+        # ShowWindow changes the HWND but leaves a controller created hidden
+        # invisible. Embedded views must also follow the top-level minimize state.
+        if not self.controller or not self.alive:
+            return
+        visible = bool(win32.is_visible(self.hwnd) and
+                       not win32.is_minimized(win32.get_ancestor(self.hwnd, 2)))  # GA_ROOT
+        if visible != self.controller_visible:
+            call(self.controller, 4, (w.BOOL,), visible)  # put_IsVisible
+            self.controller_visible = visible
 
     def update_bounds(self):
         if self.is_menu and win32.is_visible(self.hwnd):
@@ -412,6 +425,7 @@ class Window:
                 show_window(self.hwnd, 0)
         if self.controller is None:
             return
+        self.sync_visibility()  # Includes native tray and window manager changes.
         rectangle = w.RECT()
         if client_rect(self.hwnd, c.byref(rectangle)):
             bounds = (rectangle.left, rectangle.top, rectangle.right, rectangle.bottom)
@@ -436,6 +450,7 @@ class Window:
     def restore_from_tray(self):
         if self.tray and self.tray.hidden:
             self.tray.restore()
+            self.sync_visibility()
 
     def handle(self, session_id):
         return document_handle(self, session_id)
@@ -467,6 +482,7 @@ class Window:
                 win32.send_message(hwnd, WM_SYSCOMMAND, SC_MINIMIZE, 0)
             else:
                 show_window(hwnd, 6)  # SW_MINIMIZE
+            self.sync_visibility()
         elif action == "close":
             from .win32_tray import post_message
             post_message(hwnd, 0x0010, 0, 0)  # WM_CLOSE
@@ -481,6 +497,7 @@ class Window:
                 return self.restore_from_tray()
             state = {"maximize": 3, "unmaximize": 9, "unminimize": 9, "show": 5, "hide": 0}[action]
             show_window(hwnd, state)
+            self.sync_visibility()
 
     def navigate(self):
         call(self.view, 5, (W,), self.origins.app_url)

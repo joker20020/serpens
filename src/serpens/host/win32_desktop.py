@@ -7,7 +7,7 @@ import secrets
 import time
 import uuid
 
-from . import win32 as api, win32_tray as shell
+from . import win32 as api, win32_frame as frame, win32_tray as shell
 from .win32 import P, PTR, W, WIN, user, call, check, output, release
 from .win32_menu import Menus
 from serpens.desktop import pair
@@ -38,7 +38,7 @@ _drop = api.api(shell._shell, "DragQueryFileW", w.UINT, w.HANDLE, w.UINT, W, w.U
 _drop_point = api.api(shell._shell, "DragQueryPoint", w.BOOL, w.HANDLE, PTR(w.POINT))
 _create_taskbar = api.api(c.WinDLL("ole32"), "CoCreateInstance", c.c_long, P, P, w.DWORD, P, PTR(P))
 _FLAG = api.SWP_NOACTIVATE | api.SWP_NOZORDER
-_FLAGS = {"resizable": 0x40000, "maximizable": 0x10000, "minimizable": 0x20000}
+_FLAGS = {"resizable": frame.WS_THICKFRAME, "maximizable": 0x10000, "minimizable": 0x20000}
 _CURSORS = {"default": 32512, "text": 32513, "wait": 32514, "crosshair": 32515, "move": 32646,
             "not-allowed": 32648, "pointer": 32649, "progress": 32650, "help": 32651,
             "ew-resize": 32644, "ns-resize": 32645, "nesw-resize": 32643, "nwse-resize": 32642}
@@ -139,6 +139,7 @@ class Desktop:
         self.icons = ()
         self.drop_target = None
         self.menus = Menus(window)
+        self.border = frame.ResizeBorder(self.hwnd)
         self.proc = shell._SUBCLASS(self.process)
         required(shell._set_subclass(self.hwnd, self.proc, 1, 0))
 
@@ -189,6 +190,16 @@ class Desktop:
 
     def process(self, hwnd, msg, wp, lp, *_):
         try:
+            if msg == frame.WM_NCCALCSIZE and lp and frame.enabled(hwnd):
+                return frame.client_area(hwnd, lp, lambda: shell._default_subclass(hwnd, msg, wp, lp))
+            if msg == frame.WM_NCHITTEST and frame.enabled(hwnd):
+                # Convert signed screen coordinates, including monitors to the left of the primary.
+                x, y = c.c_short(lp).value, c.c_short(lp >> 16).value
+                if self.menus.bar and y < self.bounds(True).top:
+                    return shell._default_subclass(hwnd, msg, wp, lp)
+                if api.is_maximized(hwnd):
+                    return 1
+                return frame.resize_hit(self.bounds(), x, y, api.window_dpi(hwnd))
             if msg == 2 and self.drop_target:
                 self.drop_target.close()
             if msg == 0x10:  # WM_CLOSE
@@ -238,6 +249,7 @@ class Desktop:
             self.fill_parent()
         current = (self.window.bounds[2:], self.window.position, api.window_dpi(self.hwnd),
                    api.foreground_window() == self.hwnd)
+        self.border.sync(current[0], current[2])
         before, self.previous = self.previous, current
         if before is None or current == before:
             return

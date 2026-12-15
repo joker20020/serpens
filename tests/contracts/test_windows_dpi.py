@@ -4,6 +4,23 @@ import pytest
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Requires Win32 DPI APIs")
+@pytest.mark.parametrize("dpi", (96, 120, 144, 192))
+def test_frameless_resize_thresholds_on_negative_monitor(dpi):
+    from ctypes import wintypes as w
+    from serpens.host.win32_frame import resize_hit, thickness
+
+    bounds = w.RECT(-1280, -720, -100, -50)
+    dx, dy = thickness(dpi)
+    assert 0 < dx < 100 and 0 < dy < 100
+    assert resize_hit(bounds, -1280 + dx - 1, -720 + dy - 1, dpi) == 13
+    assert resize_hit(bounds, -1280 + dx, -720 + dy, dpi) == 1
+    assert resize_hit(bounds, -100 - dx, -50 - dy, dpi) == 17
+    assert resize_hit(bounds, -100 - dx - 1, -50 - dy - 1, dpi) == 1
+    if dpi == 192:
+        assert dx > thickness(96)[0] and dy > thickness(96)[1]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Requires Win32 DPI APIs")
 def test_native_window_uses_monitor_dpi_and_accepts_suggested_bounds():
     import ctypes as c
     from ctypes import wintypes as w

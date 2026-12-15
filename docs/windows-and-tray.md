@@ -2,7 +2,7 @@
 
 开发版支持[动态菜单和托盘、窗口创建及受控关闭](desktop-api.md)，可与以下原生菜单或自绘面板组合。
 
-本页按 0.4.0 开发版编写。公开的 0.3.0 支持最小化到托盘以及系统菜单中的 Open 和 Exit。使用本页新增接口时，请为 Python、CLI、脚手架和 API 安装同一次构建的[本地产物](release.md#用本地产物验证安装入口)。
+本页使用 Serpens 0.4.0 的窗口接口。下述 Windows 显示和缩放修复在该版本发布后加入，需要包含修复的 Python 框架包。使用源码时可按[本地产物指南](release.md#用本地产物验证安装入口)进行验证。
 
 ## 选择交互方式
 
@@ -100,6 +100,21 @@ Windows 在右键位置附近显示置顶工具窗口，并把边界限制在当
 
 Python 后端可在声明 `with_context=True` 的命令内使用 `context.window`。例如在异步命令中用 `await asyncio.wrap_future(context.window.set_decorations(False))`。已导航离开的文档持有的窗口代理会失效。两种 IPC 模式使用相同的动作和能力表。
 
+## Windows 显示与缩放
+
+自定义托盘窗口首次打开、失焦收起和重新打开时，宿主会同步 HWND 和 WebView2 控制器的可见性。应用可在页面处理 Esc 并调用 `dismissMenu()`。页面挂载或按钮存在并不能说明窗口已经绘制。
+
+使用 `decorations = false` 和 `setResizable(true)` 时，需要为该窗口授予 `serpens:window-manage` 的 `set-resizable`。普通窗口的客户区延伸到窗口边缘，系统按显示器 DPI 确定缩放区域。请将可点击控件放在缩放区域内侧。最大化时内容限制在显示器工作区，恢复后重新启用边缘和四角缩放。
+
 ## 验收
 
 分别运行 `npm run serpens -- dev --mode brownfield` 和 `npm run serpens -- dev --mode isolation`。点击最小化，打开托盘菜单，分别检查收起、恢复主窗口和退出。窗口按钮、拖动、键盘、焦点与多显示器边界需要实际交互复核。自动测试见[窗口控制](../tests/e2e/test_window_api.py)和[托盘窗口](../tests/e2e/test_tray_popup.py)。
+
+在可见且未锁屏的 Windows 11 桌面运行[绘制回归](../tests/e2e/test_windows_rendering.py)。启用像素检查后请勿遮挡测试窗口。默认测试仍会检查控制器、页面状态、客户区、工作区和八个方向的系统缩放命令。
+
+```powershell
+$env:SERPENS_TEST_WINDOW_PIXELS = '1'
+foreach ($mode in 'brownfield', 'isolation') {
+    uv run --no-sync pytest tests/e2e/test_windows_rendering.py tests/contracts/test_windows_dpi.py --desktop windows --ipc-mode $mode
+}
+```
