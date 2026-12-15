@@ -64,17 +64,27 @@ def assert_painted(window, top=False):
     release_dc = win32.api(win32.user, "ReleaseDC", c.c_int, w.HWND, w.HDC)
     pixel = win32.api(c.WinDLL("gdi32"), "GetPixel", w.DWORD, w.HDC, c.c_int, c.c_int)
 
+    samples = []
+
     def painted():
         rect = window.desktop.bounds()
         x = (rect.left + rect.right) // 2
         rows = range(rect.top + 1, rect.top + 13) if top else [(rect.top + rect.bottom) // 2]
         dc = get_dc(None)
         try:
-            return all(pixel(dc, x, row) == 0x483018 for row in rows)
+            samples[:] = [pixel(dc, x, row) for row in rows]
+            return all(color == 0x483018 for color in samples)
         finally:
             release_dc(None, dc)
 
-    window.app.wait(painted, "desktop pixels matching the WebView marker", timeout=5)
+    try:
+        window.app.wait(painted, "desktop pixels matching the WebView marker", timeout=5)
+    except TimeoutError:
+        target = win32.api(win32.user, "WindowFromPoint", w.HWND, w.POINT)
+        rect = window.desktop.bounds()
+        point = w.POINT((rect.left + rect.right) // 2, rect.top + 1 if top else (rect.top + rect.bottom) // 2)
+        covered = win32.get_ancestor(target(point), 2) != window.hwnd
+        pytest.fail(f"Expected 0x483018, got {[hex(color) for color in samples]}, occluded={covered}")
 
 
 def assert_visibility(window, visible):
@@ -149,13 +159,38 @@ def check_resize_commands(window, xs, ys):
         shell._remove_subclass(window.hwnd, intercept, 12)
 
 
+def place_for_pixel_check(window):
+    """Choose a visible patch of the desktop without moving other applications."""
+    from serpens.host import win32
+
+    target = win32.api(win32.user, "WindowFromPoint", w.HWND, w.POINT)
+    work = window.desktop.control("current-monitor", None)["workArea"]
+    width = min(800, work["size"]["width"])
+    height = min(600, work["size"]["height"])
+    for fx, fy in ((0.5, 0.5), (0, 0), (1, 1), (1, 0), (0, 1)):
+        x = work["position"]["x"] + round((work["size"]["width"] - width) * fx)
+        y = work["position"]["y"] + round((work["size"]["height"] - height) * fy)
+        assert win32.set_window_pos(window.hwnd, -1, x, y, width, height, 0)
+        window.control("set-focus", None)
+        window.app.wait(lambda: window.position == (x, y), "test window placement")
+        points = [(width // 2, 1), (width // 2, 12), (1, height // 2), (width // 2, height // 2)]
+        def unobstructed():
+            return all(win32.get_ancestor(target(w.POINT(x + dx, y + dy)), 2) == window.hwnd
+                       for dx, dy in points)
+        try:
+            window.app.wait(unobstructed, "test area unobstructed", timeout=0.5)
+        except TimeoutError:
+            continue
+        return
+    pytest.fail("No unobstructed area for the window pixel test")
+
+
 def test_frameless_resizing(desktop):
     from serpens.host import win32
     window = desktop.windows["main"]
     hwnd = window.hwnd
     if os.getenv("SERPENS_TEST_WINDOW_PIXELS") == "1":
-        window.desktop.control("set-always-on-top", True)
-        window.desktop.place(80, 80, 800, 600)
+        place_for_pixel_check(window)
     mark_page(window)
 
     def resize(enable):
