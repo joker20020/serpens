@@ -4,7 +4,7 @@ Serpens Updater 是独立 wheel。应用启动后立即检查更新，默认每�
 
 ## 启用插件
 
-在已执行 `uv sync` 的 Serpens 0.4.0 项目根目录安装 Python 插件与可选的 TypeScript 客户端。若 PyPI 尚未提供 `serpens-updater`，请按本节下方的本地 wheel 步骤安装后端。
+在已执行 `uv sync` 的 Serpens 0.4.0 或更高版本项目根目录安装 Python 插件与可选的 TypeScript 客户端。本文的进度、诊断和重试接口需要插件 0.1.1。如果 PyPI 尚未提供对应版本，请按本节下方的本地 wheel 步骤安装后端。
 
 ```sh
 npm run serpens -- plugin add serpens-updater
@@ -16,7 +16,7 @@ npm install @serpens-app/plugin-updater
 ```ts
 import { updater } from "@serpens-app/plugin-updater"
 
-const result = await updater.check("stable")
+const result = await updater.check("stable", { timeoutMs: 35_000 })
 console.log(result.state, result.version)
 ```
 
@@ -29,7 +29,7 @@ uv build --wheel --out-dir .artifacts/wheels plugins/updater
 在已运行 `uv sync` 的应用目录安装插件。将以下路径替换为 wheel 的实际路径。纯 Python 项目从 `src-serpens/` 运行 `uv run --no-sync serpens plugin add` 并传入同一 wheel。[插件安装与权限](plugins.md#通过-cli-安装)
 
 ```text
-npm run serpens -- plugin add "/path/to/serpens_updater-0.1.0-py3-none-any.whl"
+npm run serpens -- plugin add "/path/to/serpens_updater-0.1.1-py3-none-any.whl"
 ```
 
 安装命令更新应用的 uv 依赖和锁文件，并在 `serpens.toml` 中启用插件。
@@ -48,13 +48,16 @@ public_key = "替换为 keygen 输出的 Base64 公钥"
 channel = "stable"
 interval_seconds = 3600
 auto_download = false
+max_retries = 2
 request_timeout_seconds = 10
 manifest_timeout_seconds = 30
 download_timeout_seconds = 1200
 package_check_timeout_seconds = 10
 ```
 
-最后四项为可选的超时秒数，依次用于网络操作、读取清单、下载安装包和 Ubuntu 的 Debian 包身份检查。每项接受 1 至 86400 的整数。等待旧应用退出的时间由 [serpens.toml](configuration.md) 中的 `build.update_exit_timeout_ms` 控制。
+最后四项为可选的超时秒数，均接受 1 至 86400 的整数。`request_timeout_seconds` 限制单次网络操作。`manifest_timeout_seconds` 是一次检查的总时限，所有镜像共用。`download_timeout_seconds` 是一次下载及校验的总时限。两项总时限均包括连接、重定向、读取和退避重试。`package_check_timeout_seconds` 用于 Ubuntu 的 Debian 包身份检查。等待旧应用退出的时间由 [serpens.toml](configuration.md) 中的 `build.update_exit_timeout_ms` 控制。
+
+`max_retries` 接受 0 至 5 的整数，默认额外重试两次，分别等待 1、2 秒。检查时先依次尝试所有镜像，下一轮只重试暂时失败的端点。若应用已有自己的重试逻辑，可设置 `max_retries = 0`，避免重复重试。前端的 `timeoutMs` 是独立的 IPC 时限，建议略长于相应的后端总时限。`check` 和 `download` 都接受 `{ timeoutMs, signal }`。
 
 后台轮询由 Python 启动。通过窗口能力表分别授予状态查询和主动检查、下载、安装权限。下面的规则仅授予 `main` 窗口操作 `stable` 通道。
 
@@ -93,6 +96,39 @@ if (ready.state === "ready") {
 ```
 
 `updater.status` 读取最近状态。`checking`、`available`、`downloading`、`ready`、`up_to_date`、`installing` 和 `error` 可用于界面提示。`busy` 表示后台轮询或另一窗口正在执行更新操作，可以稍后再读状态。将发行说明作为文本渲染。安装请求提交后应用会退出，页面可在收到 Promise 结果前关闭。安装命令需要与已下载文件关联的版本。
+
+## 进度、恢复和错误诊断
+
+从插件 0.1.1 起，命令返回值、`updater.status` 快照和 `updater.changed` 事件共用以下字段。新版 TypeScript 客户端把新增字段声明为可选，以兼容旧版后端。页面重新打开时先订阅再读取快照，无需读取暂存文件。
+
+| 字段 | 用途 |
+| --- | --- |
+| `downloadedBytes`、`totalBytes` | 已写入的字节数和签名清单中的总大小。总大小为 0 或缺失时显示不确定进度。下载时每块数据更新快照，普通进度事件间隔约 200 毫秒，阶段变化立即通知 |
+| `stage` | `check`、`verify_manifest`、`download`、`retry`、`verify_download`、`install` 或空字符串。文件校验期间仍为 `downloading`，只有 `state === "ready"` 才能发起安装 |
+| `error`、`reason` | 原有错误码和细分原因。正常状态下为空字符串，退避期间 `reason` 描述上次失败 |
+| `httpStatus`、`retryable` | HTTP 错误状态码，没有时为 0。`retryable` 表示故障可能是暂时的，最终返回错误时本次自动重试已结束 |
+
+```ts
+import { updater, type UpdateResult } from "@serpens-app/plugin-updater"
+
+function showUpdate(s: UpdateResult) {
+  if (s.state === "ready") return console.log("安装包已通过校验")
+  if (s.state === "error") return console.log(s.error, s.reason, s.httpStatus)
+  if (s.stage === "verify_download") return console.log("正在校验安装包")
+  if (s.stage === "retry") return console.log("等待重试", s.reason)
+  if (s.state === "downloading" && s.totalBytes && s.downloadedBytes != null) {
+    console.log(s.downloadedBytes, "/", s.totalBytes)
+  }
+}
+
+const stop = await updater.onChange("stable", showUpdate)
+showUpdate(await updater.status("stable"))
+// 视图销毁时调用 await stop()
+```
+
+- `feed_unavailable` 和 `download_failed` 都可能来自 `network`、`timeout`、`tls` 或 `http`。连接中断、TLS 提前结束以及 HTTP 408、429、500、502、503、504 可重试。证书校验失败、无效地址（`invalid_url`）、清单格式或身份错误（`manifest`）、验签失败（`signature`）和本地文件错误（`disk`）不会自动重试。网络日志仅记录请求主机和异常类型。
+- `invalid_download` 的 `truncated` 表示响应提前结束，可重试。`invalid_range`、`size_mismatch`、`digest_mismatch` 分别表示续传范围错误、长度不符和 SHA-256 不符。插件会丢弃这些无效文件并停止重试。
+- 暂时性失败后，同一更新器实例可在自动或手动重试时继续下载。插件只复用当前签名目标对应的暂存文件。HTTP 206 的范围必须从已写入位置开始，并与签名大小匹配。服务端返回完整的 HTTP 200 响应时从头写入。切换版本或目标文件、取消下载、关闭应用会清理暂存文件。插件不跨进程恢复。下载后和安装交接前都会重新校验完整文件。
 
 ## 签名和发布
 

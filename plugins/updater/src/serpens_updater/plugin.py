@@ -5,7 +5,7 @@ import platform
 import sys
 
 from .install import linux_install, windows_install
-from .updater import Settings, Updater
+from .updater import Settings, Updater, snapshot
 
 
 def _managed(config, system):
@@ -29,7 +29,7 @@ class UpdaterPlugin:
         self.config = ctx.config
         self.settings = Settings.load(self.config.root / "updater.toml")
         ctx.bind("updater.status", self.status)
-        ctx.bind("updater.check", self.check)
+        ctx.bind("updater.check", self.check, with_context=True)
         ctx.bind("updater.download", self.download, with_context=True)
         ctx.bind("updater.install", self.install, with_context=True)
 
@@ -52,17 +52,17 @@ class UpdaterPlugin:
 
     def status(self, *, channel):
         if self.disabled:
-            return {"state": "disabled", "error": "managed_installation", "version": "", "notes": ""}
+            return snapshot("disabled", "managed_installation")
         if self.updater is None:
-            return {"state": "idle", "error": "", "version": "", "notes": ""}
+            return snapshot("idle")
         if channel != self.settings.channel:
             return self.updater.result("error", "wrong_channel")
         return self.updater.status()
 
-    def check(self, *, channel):
+    def check(self, *, channel, context):
         if self.updater is None or channel != self.settings.channel:
             return self.status(channel=channel)
-        return self.updater.check()
+        return self.updater.check(context.check_cancelled)
 
     def download(self, *, channel, context):
         if self.updater is None or channel != self.settings.channel:

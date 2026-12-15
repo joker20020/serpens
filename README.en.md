@@ -99,6 +99,11 @@ Use the local artifact workflow to test a development build of the framework. [B
 
 Releases appear newest first. Dates use Beijing time (UTC+8). Plugins have their own release versions.
 
+### Updater 0.1.1 · Unreleased
+
+- The [updater](docs/updater.md) retries transient failures and resumes interrupted downloads within the same app session. Checks and downloads each have a total time budget. The installer is verified again before launch.
+- Status snapshots and events include byte counts, verification stages, failure reasons, HTTP status and retry guidance. TypeScript callers can pass a timeout and an abort signal to `updater.check`. Apps with their own retry logic can set `max_retries = 0`.
+
 ### 0.4.1 · 2026-12-15
 
 - **Windows tray** — Fixed blank custom menus on first open and after dismissal. WebView2 visibility now follows its host window.

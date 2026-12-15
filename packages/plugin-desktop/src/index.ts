@@ -145,10 +145,22 @@ export const shell = {
   run: (name:string, options?:InvokeOptions) => call<{exitCode:number}>("shell.run", name, {}, options),
 }
 
-export interface UpdateResult {state:string; version:string; error:string; notes:string}
+export interface UpdateResult {
+  state: string
+  version: string
+  error: string
+  notes: string
+  /** Available with serpens-updater >= 0.1.1. Only state "ready" permits installation. */
+  stage?: "" | "check" | "verify_manifest" | "download" | "retry" | "verify_download" | "install"
+  reason?: string
+  httpStatus?: number
+  retryable?: boolean
+  downloadedBytes?: number
+  totalBytes?: number
+}
 export const updater = {
   status: (channel:string) => invoke<UpdateResult>("updater.status", {channel}),
-  check: (channel:string) => invoke<UpdateResult>("updater.check", {channel}),
+  check: (channel:string, options?:InvokeOptions) => invoke<UpdateResult>("updater.check", {channel}, options),
   download: (channel:string, options?:InvokeOptions) => invoke<UpdateResult>("updater.download", {channel}, options),
   install: (channel:string, version:string) => invoke<UpdateResult>("updater.install", {channel,version}),
   onChange: (channel:string, handler:EventHandler<UpdateResult>) => listen("updater.changed", {channel}, handler),

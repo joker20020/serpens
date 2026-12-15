@@ -89,6 +89,10 @@ def sign_manifest(payload, key):
     return raw
 
 
+class SignatureError(ValueError):
+    """The envelope did not authenticate the release."""
+
+
 def parse_manifest(raw, key, app_id, channel, target):
     if len(raw) > MAX_MANIFEST:
         raise ValueError("Update manifest exceeds its size limit")
@@ -101,6 +105,6 @@ def parse_manifest(raw, key, app_id, channel, target):
             raise ValueError("Update app or channel does not match")
         return _validate(payload).get(target)
     except (InvalidSignature, binascii.Error) as error:
-        raise ValueError("Invalid update signature") from error
+        raise SignatureError("Invalid update signature") from error
     except (AttributeError, KeyError, TypeError, RecursionError) as error:
         raise ValueError("Invalid update manifest") from error

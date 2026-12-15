@@ -5,19 +5,19 @@ platforms = ["windows", "linux", "macos"]
 
 [commands."updater.status"]
 input = { type = "object", properties = { channel = { type = "string" } }, required = ["channel"], additionalProperties = false }
-output = { type = "object", properties = { state = { type = "string" }, version = { type = "string" }, notes = { type = "string" }, error = { type = "string" } }, required = ["state", "version", "notes", "error"], additionalProperties = false }
+output = { type = "object", properties = { state = { type = "string" }, version = { type = "string" }, notes = { type = "string" }, error = { type = "string" }, stage = { type = "string" }, reason = { type = "string" }, httpStatus = { type = "integer" }, retryable = { type = "boolean" }, downloadedBytes = { type = "integer" }, totalBytes = { type = "integer" } }, required = ["state", "version", "notes", "error", "stage", "reason", "httpStatus", "retryable", "downloadedBytes", "totalBytes"], additionalProperties = false }
 
 [commands."updater.check"]
 input = { type = "object", properties = { channel = { type = "string" } }, required = ["channel"], additionalProperties = false }
-output = { type = "object", properties = { state = { type = "string" }, version = { type = "string" }, notes = { type = "string" }, error = { type = "string" } }, required = ["state", "version", "notes", "error"], additionalProperties = false }
+output = { type = "object", properties = { state = { type = "string" }, version = { type = "string" }, notes = { type = "string" }, error = { type = "string" }, stage = { type = "string" }, reason = { type = "string" }, httpStatus = { type = "integer" }, retryable = { type = "boolean" }, downloadedBytes = { type = "integer" }, totalBytes = { type = "integer" } }, required = ["state", "version", "notes", "error", "stage", "reason", "httpStatus", "retryable", "downloadedBytes", "totalBytes"], additionalProperties = false }
 
 [commands."updater.download"]
 input = { type = "object", properties = { channel = { type = "string" } }, required = ["channel"], additionalProperties = false }
-output = { type = "object", properties = { state = { type = "string" }, version = { type = "string" }, notes = { type = "string" }, error = { type = "string" } }, required = ["state", "version", "notes", "error"], additionalProperties = false }
+output = { type = "object", properties = { state = { type = "string" }, version = { type = "string" }, notes = { type = "string" }, error = { type = "string" }, stage = { type = "string" }, reason = { type = "string" }, httpStatus = { type = "integer" }, retryable = { type = "boolean" }, downloadedBytes = { type = "integer" }, totalBytes = { type = "integer" } }, required = ["state", "version", "notes", "error", "stage", "reason", "httpStatus", "retryable", "downloadedBytes", "totalBytes"], additionalProperties = false }
 
 [commands."updater.install"]
 input = { type = "object", properties = { channel = { type = "string" }, version = { type = "string" } }, required = ["channel", "version"], additionalProperties = false }
-output = { type = "object", properties = { state = { type = "string" }, version = { type = "string" }, notes = { type = "string" }, error = { type = "string" } }, required = ["state", "version", "notes", "error"], additionalProperties = false }
+output = { type = "object", properties = { state = { type = "string" }, version = { type = "string" }, notes = { type = "string" }, error = { type = "string" }, stage = { type = "string" }, reason = { type = "string" }, httpStatus = { type = "integer" }, retryable = { type = "boolean" }, downloadedBytes = { type = "integer" }, totalBytes = { type = "integer" } }, required = ["state", "version", "notes", "error", "stage", "reason", "httpStatus", "retryable", "downloadedBytes", "totalBytes"], additionalProperties = false }
 
 [permissions."updater:check"]
 commands = ["updater.status", "updater.check"]
@@ -33,4 +33,4 @@ commands = ["updater.install"]
 scope = { kind = "exact-set", argument = "channel" }
 
 [events."updater.changed"]
-payload = { type = "object", properties = { channel = { type = "string" }, state = { type = "string" }, version = { type = "string" }, notes = { type = "string" }, error = { type = "string" } }, required = ["channel", "state", "version", "notes", "error"], additionalProperties = false }
+payload = { type = "object", properties = { channel = { type = "string" }, state = { type = "string" }, version = { type = "string" }, notes = { type = "string" }, error = { type = "string" }, stage = { type = "string" }, reason = { type = "string" }, httpStatus = { type = "integer" }, retryable = { type = "boolean" }, downloadedBytes = { type = "integer" }, totalBytes = { type = "integer" } }, required = ["channel", "state", "version", "notes", "error", "stage", "reason", "httpStatus", "retryable", "downloadedBytes", "totalBytes"], additionalProperties = false }

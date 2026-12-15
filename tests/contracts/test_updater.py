@@ -103,7 +103,7 @@ def test_background_check_fails_over_and_downloads(updater_modules, release, tmp
     settings = updater.Settings((first, mirror), key.public_key(), "stable", 3600, True)
     changes = []
     service = updater.Updater(settings, "notes-app", "1.9.0", "windows-x86_64-isolation",
-                              tmp_path, fetch=fetch, on_change=lambda status: changes.append(status["state"]))
+                              tmp_path, fetch=fetch, on_change=changes.append)
     completed = Event()
     download = service.download
 
@@ -118,7 +118,10 @@ def test_background_check_fails_over_and_downloads(updater_modules, release, tmp
         assert completed.wait(5)
         assert visited == [first, mirror, artifact]
         assert service.status()["state"] == "ready"
-        assert changes == ["checking", "available", "downloading", "ready"]
+        assert [(s["state"], s["stage"]) for s in changes] == [
+            ("checking", "check"), ("available", ""), ("downloading", "download"),
+            ("downloading", "download"), ("downloading", "verify_download"), ("ready", "")]
+        assert changes[-1]["downloadedBytes"] == changes[-1]["totalBytes"] == len(data)
     finally:
         service.close()
     assert list(tmp_path.iterdir()) == []
@@ -216,6 +219,252 @@ download_timeout_seconds = 300
     assert loaded.request_timeout_seconds == 7
     assert loaded.manifest_timeout_seconds == 15
     assert loaded.download_timeout_seconds == 300
+    assert loaded.max_retries == 2
+    path.write_text(settings + "max_retries = 0", encoding="utf-8")
+    assert updater.Settings.load(path).max_retries == 0
+    for value in ("true", "-1", "6"):
+        path.write_text(settings + f"max_retries = {value}", encoding="utf-8")
+        with pytest.raises(ValueError, match="max_retries"):
+            updater.Settings.load(path)
     path.write_text(settings.replace("= 300", "= false"), encoding="utf-8")
     with pytest.raises(ValueError, match="download_timeout_seconds"):
         updater.Settings.load(path)
+
+
+class Response(BytesIO):
+    def __init__(self, data, status=200, **headers):
+        super().__init__(data)
+        self.status = status
+        self.headers = headers
+
+
+@pytest.fixture
+def signed_service(updater_modules, release, tmp_path, monkeypatch):
+    """Exercise the real Request construction with a deterministic HTTPS opener."""
+    from serpens_updater import transport
+
+    manifest, updater = updater_modules
+    key, payload, data = release
+    feed = "https://updates.example/latest.json?secret=private"
+    requests = []
+    responses = []
+    changes = []
+
+    class Opener:
+        def open(self, request, timeout):
+            requests.append((request, timeout))
+            response = responses.pop(0)
+            if isinstance(response, Exception):
+                raise response
+            return response
+
+    monkeypatch.setattr(transport, "build_opener", lambda handler: Opener())
+
+    def create(mode="isolation", **options):
+        target = "windows-x86_64-" + mode
+        payload["artifacts"][target] = payload["artifacts"]["windows-x86_64-isolation"]
+        responses.append(Response(manifest.sign_manifest(payload, key)))
+        settings = updater.Settings((feed,), key.public_key(), "stable", 3600, False, **options)
+        client = updater.Updater(settings, "notes-app", "1.0.0", target, tmp_path, on_change=changes.append)
+        return client, responses, requests, changes, data
+
+    return create
+
+
+@pytest.mark.parametrize("mode", ["brownfield", "isolation"])
+def test_retry_resume_progress_and_schema(signed_service, mode, monkeypatch):
+    import tomllib
+    from serpens.plugins import _schema
+
+    client, responses, requests, changes, data = signed_service(mode)
+    backoffs = []
+    monkeypatch.setattr(client, "_backoff", lambda attempt, *_: backoffs.append(attempt))
+    half = len(data) // 2
+    responses.extend([Response(data[:half]), TimeoutError(), Response(
+        data[half:], 206, **{"Content-Range": f"bytes {half}-{len(data) - 1}/{len(data)}"})])
+    assert client.check()["state"] == "available"
+    assert client.download()["state"] == "ready"
+    assert backoffs == [0, 1]
+    assert client.ready.read_bytes() == data
+    assert [r.get_header("Range") for r, _ in requests] == [None, None, f"bytes={half}-", f"bytes={half}-"]
+    assert [(s["reason"], s["downloadedBytes"]) for s in changes if s["stage"] == "retry"] == [
+        ("truncated", half), ("timeout", half)]
+    assert changes[-2]["stage"] == "verify_download"
+    assert changes[-1] == client.status()
+    descriptor = Path(__file__).parents[2] / "plugins/updater/src/serpens_updater/serpens-plugin.toml"
+    schema = tomllib.loads(descriptor.read_text(encoding="utf-8"))
+    for result in changes:
+        fields = {name: type(value) for name, value in result.items()}
+        for command in schema["commands"].values():
+            assert _schema(command["output"]) == fields
+        assert _schema(schema["events"]["updater.changed"]["payload"]) == dict(fields, channel=str)
+    client.close()
+
+
+@pytest.mark.parametrize("response_kind", ["full", "wrong_range", "wrong_hash", "oversize"])
+def test_manual_resume_fallback_and_integrity(signed_service, response_kind, tmp_path):
+    client, responses, requests, _, data = signed_service(max_retries=0)
+    client.check()
+    responses.append(Response(data[:3]))
+    result = client.download()
+    assert result["error"] == "invalid_download" and result["reason"] == "truncated"
+    assert result["retryable"] and result["downloadedBytes"] == 3
+    valid = f"bytes 3-{len(data) - 1}/{len(data)}"
+    responses.append({
+        "full": Response(data),
+        "wrong_range": Response(data[3:], 206, **{"Content-Range": "bytes 3-8/9"}),
+        "wrong_hash": Response(b"x" * (len(data) - 3), 206, **{"Content-Range": valid}),
+        "oversize": Response(data + b"x"),
+    }[response_kind])
+    result = client.download()
+    assert requests[-1][0].get_header("Range") == "bytes=3-"
+    if response_kind == "full":
+        assert result["state"] == "ready" and client.ready.read_bytes() == data
+    else:
+        assert result["reason"] == {"wrong_range": "invalid_range", "wrong_hash": "digest_mismatch",
+                                    "oversize": "size_mismatch"}[response_kind]
+        assert not result["retryable"] and not list(tmp_path.iterdir())
+        assert client.ready is None
+    client.close()
+
+
+def test_partial_bound_to_signed_release_and_cleared_on_close(signed_service, updater_modules, release, tmp_path):
+    client, responses, requests, _, data = signed_service(max_retries=0)
+    manifest, _ = updater_modules
+    key, payload, _ = release
+    client.check()
+    responses.append(Response(data[:3]))
+    assert client.download()["reason"] == "truncated"
+    payload["artifacts"][client.target]["sha256"] = "0" * 64
+    responses.extend([Response(manifest.sign_manifest(payload, key)), Response(data[:1])])
+    assert client.check()["downloadedBytes"] == 0
+    assert not list(tmp_path.iterdir())
+    assert client.download()["reason"] == "truncated"
+    assert requests[-1][0].get_header("Range") is None
+    client.close()
+    assert not list(tmp_path.iterdir())
+
+
+def test_feed_diagnostics_and_redaction(signed_service, caplog):
+    import ssl
+    from urllib.error import HTTPError, URLError
+
+    client, responses, _, _, _ = signed_service(max_retries=0)
+    tampered = responses.pop().getvalue().replace(b"1.10.0", b"1.11.0")
+    feed = client.settings.endpoints[0]
+    for error, reason, retryable, status in [
+        (TimeoutError(feed), "timeout", True, 0),
+        (URLError(ssl.SSLEOFError(feed)), "tls", True, 0),
+        (URLError(ssl.SSLCertVerificationError(feed)), "tls", False, 0),
+        (URLError(ConnectionResetError(feed)), "network", True, 0),
+        (HTTPError(feed, 503, feed, {}, None), "http", True, 503),
+        (HTTPError(feed, 403, feed, {}, None), "http", False, 403),
+        (Response(b"not json"), "manifest", False, 0),
+        (Response(tampered), "signature", False, 0),
+    ]:
+        responses.append(error)
+        result = client.check()
+        assert result["error"] == "feed_unavailable"
+        assert result["stage"] == ("verify_manifest" if reason in ("manifest", "signature") else "check")
+        assert (result["reason"], result["retryable"], result["httpStatus"]) == (reason, retryable, status)
+        assert "private" not in str(result)
+    assert "updates.example" in caplog.text and "SSLEOFError" in caplog.text
+    assert "private" not in caplog.text and "latest.json" not in caplog.text
+
+
+def test_disk_failure_and_digest_failure_do_not_retry(signed_service, tmp_path):
+    client, responses, requests, _, data = signed_service()
+    client.check()
+    client.cache = tmp_path / "file"
+    client.cache.touch()
+    result = client.download()
+    assert result["reason"] == "disk" and not result["retryable"]
+    client.cache = tmp_path
+    responses.append(Response(b"x" * len(data)))
+    result = client.download()
+    assert result["reason"] == "digest_mismatch" and not result["retryable"]
+    assert len(requests) == 2 and client.ready is None
+
+
+def test_retry_limits_permanent_errors_and_shared_deadline(signed_service, monkeypatch):
+    client, responses, requests, _, _ = signed_service(manifest_timeout_seconds=3)
+    manifest = responses.pop().getvalue()
+    delays = []
+    monkeypatch.setattr(client, "_backoff", lambda attempt, *_: delays.append(attempt))
+    responses.extend([Response(b"", 503), Response(b"", 429), Response(b"", 503)])
+    result = client.check()
+    assert result["httpStatus"] == 503 and result["retryable"]
+    assert delays == [0, 1] and len(requests) == 3
+    assert 0 < requests[-1][1] <= requests[0][1] <= 3
+    responses.append(Response(manifest.replace(b"1.10.0", b"1.11.0")))
+    assert client.check()["reason"] == "signature"
+    assert len(requests) == 4 and delays == [0, 1]
+    responses.extend([TimeoutError(), Response(manifest), Response(b"", 404)])
+    assert client.check()["state"] == "available"
+    result = client.download()
+    assert result["error"] == "download_failed" and result["httpStatus"] == 404
+    assert not result["retryable"] and len(requests) == 7 and delays == [0, 1, 0]
+
+
+def test_check_deadline_includes_blocking_open_and_mirrors(signed_service, monkeypatch):
+    from dataclasses import replace
+    import time
+
+    client, _, _, _, _ = signed_service(manifest_timeout_seconds=1)
+    client.settings = replace(client.settings, endpoints=client.settings.endpoints * 2)
+    unblock = Event()
+    opened = []
+
+    def slow_open(url):
+        opened.append(url)
+        unblock.wait(5)
+        return BytesIO(b"{}")
+
+    client.fetch = slow_open
+    started = time.monotonic()
+    try:
+        assert client.check()["reason"] == "timeout"
+        assert time.monotonic() - started < 3
+        assert len(opened) == 1
+    finally:
+        unblock.set()
+
+
+def test_progress_snapshot_and_cancel_while_blocked(signed_service, tmp_path):
+    from concurrent.futures import CancelledError, ThreadPoolExecutor
+
+    client, responses, _, changes, data = signed_service()
+    client.check()
+    cancel, unblock, progress = Event(), Event(), Event()
+
+    class Slow(Response):
+        def read1(self, size):
+            if self.tell():
+                unblock.wait(5)
+            return super().read1(3)
+
+    def guard():
+        if cancel.is_set():
+            raise CancelledError
+
+    def changed(result):
+        changes.append(result)
+        if result["downloadedBytes"]:
+            progress.set()
+
+    client.on_change = changed
+    responses.append(Slow(data))
+    with ThreadPoolExecutor(1) as pool:
+        job = pool.submit(client.download, guard)
+        try:
+            assert progress.wait(2)
+            assert client.status()["downloadedBytes"] == 3
+            assert client.status()["totalBytes"] == len(data)
+            assert client.check()["state"] == "busy"
+            cancel.set()
+            with pytest.raises(CancelledError):
+                job.result(2)
+            assert client.status()["state"] == "available"
+            assert not list(tmp_path.iterdir())
+        finally:
+            unblock.set()

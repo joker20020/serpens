@@ -27,4 +27,8 @@ test("keeps scopes, cancellation and plugin-specific envelopes intact", async t 
   assert.deepEqual(calls[3],["cli.arguments",{route:"launch"}])
   await updater.install("stable","1.2.3")
   assert.deepEqual(calls[4][1],{channel:"stable",version:"1.2.3"})
+  await updater.check("stable", {signal, timeoutMs:35000})
+  assert.deepEqual(calls[5], ["updater.check", {channel:"stable"}, {signal, timeoutMs:35000}])
+  await updater.onChange("stable", () => {})
+  assert.deepEqual(calls[6], ["updater.changed", {channel:"stable"}])
 })

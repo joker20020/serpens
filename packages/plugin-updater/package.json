@@ -1,6 +1,6 @@
 {
   "name": "@serpens-app/plugin-updater",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Typed client for signed application updates in Serpens",
   "type": "module",
   "sideEffects": false,
@@ -13,5 +13,5 @@
     "directory": "packages/plugin-updater"
   },
   "peerDependencies": { "@serpens-app/api": ">=0.4.0" },
-  "dependencies": { "@serpens-app/plugin-desktop": "^0.1.0" }
+  "dependencies": { "@serpens-app/plugin-desktop": "^0.1.1" }
 }
