@@ -38,9 +38,9 @@ const directory = await appDataDir();
 
 The event example requires a registered topic and matching grant. Directory queries require `serpens:path-resolve` for the requested directory. An unavailable directory returns `null`. Unauthorized calls reject with `PERMISSION_DENIED`. Outside the desktop bridge calls reject with `SERPENS_UNAVAILABLE`.
 
-## Development preview for 0.4.0
+## Window and tray controls
 
-The development build adds `@serpens-app/api/app`, `@serpens-app/api/window` and `@serpens-app/api/tray`. Use the matching Python framework and frontend package.
+Use `@serpens-app/api/app`, `@serpens-app/api/window` and `@serpens-app/api/tray` with the matching Python framework. The Windows tray visibility and frameless resize fixes in 0.4.1 require updating `serpens-desktop` and rebuilding the application.
 
 ```ts
 import { getCurrentWindow } from "@serpens-app/api/window";

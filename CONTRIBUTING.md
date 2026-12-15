@@ -65,6 +65,7 @@ npm test --prefix packages/create-serpens
 - 改动影响 IPC、权限或桌面行为时，在受影响的平台验证 Brownfield 和 Isolation。权限改动同时覆盖允许与拒绝场景。Ubuntu 验收覆盖 Wayland 和 X11。[原生桌面验收命令](docs/release.md#重跑验收)
 - 改动涉及 CLI、模板或打包时，用本地 wheel 和 npm tarball 生成一个新项目，按 Quickstart 显式运行 `uv sync`，再验证启动和打包。[本地产物验收](docs/release.md#用本地产物验证安装入口)
 - 改动影响用户调用方式或项目配置时，同步更新相关文档和示例。[应用开发](docs/development.md) · [插件开发](docs/plugins.md)
+- 发布新版本时，在[中文更新日志](README.md#更新日志)和[英文更新日志](README.en.md#changelog)顶部同步添加版本、发布日期（北京时间）、用户可见的变化和必要的升级步骤。
 
 ## 提交 Pull Request
 

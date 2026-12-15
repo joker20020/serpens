@@ -56,6 +56,7 @@ npm test --prefix packages/create-serpens
 - Test desktop, IPC, and permission changes in both Brownfield and Isolation on the affected platform. Cover accepted and denied requests when changing permissions. Ubuntu acceptance covers Wayland and X11. [Native test commands](docs/release.md#重跑验收)
 - For CLI, template, and packaging changes, create a clean project from the local wheel and npm archives. Run `uv sync`, start the app, and build it. [Local distribution checks](docs/release.md#用本地产物验证安装入口)
 - Update the relevant documentation and examples when user-facing behavior changes. [Development guide](docs/development.md) · [Plugin guide](docs/plugins.md)
+- For each release, add matching entries at the top of the [English changelog](README.en.md#changelog) and [Chinese changelog](README.md#更新日志). Include the version, release date in Beijing time, user-facing changes and any required upgrade steps.
 
 ## Open a pull request
 

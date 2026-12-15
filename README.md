@@ -90,3 +90,31 @@ Serpens 0.4.0 增加了自绘标题栏、按动作授权的窗口控制和[自�
 ## 参与开发
 
 欢迎提交问题、修复、功能和文档改进。贡献指南包含开发环境、源码目录、验证命令和 Pull Request 流程。[贡献指南](CONTRIBUTING.md) · [Contributing in English](CONTRIBUTING.en.md)
+
+## 更新日志
+
+按版本从新到旧排列，日期采用北京时间。插件独立发布，版本号可能与框架不同。
+
+### 0.4.1 · 2026-12-15
+
+- **Windows 托盘**　修复自定义菜单首次打开或收起后再次打开时出现白屏的问题。WebView2 会跟随宿主窗口显示和隐藏。
+- **Windows 无边框窗口**　修复启用缩放后顶部出现亮条的问题。保留四边和四角的缩放操作，最大化时使用显示器工作区。
+- **升级**　已有项目在 `src-serpens/` 执行 `uv add "serpens-desktop==0.4.1"` 后[重新构建应用](docs/windows-and-tray.md)。修复位于 Python 宿主，单独更新 npm 包无法生效。
+
+### 0.4.0 · 2026-12-15
+
+- 新增[多窗口、嵌入式 WebView、动态菜单和自定义托盘](docs/desktop-api.md)，支持跨窗口事件、Channel 和二进制资源。
+- 扩展[桌面插件](docs/desktop-plugins.md)，提供全局快捷键、系统通知和更新器的 TypeScript 客户端。新增实验性 macOS 宿主。
+- 新增 Vite 热更新、测试 SDK 和多平台打包工具。Windows 安装器支持中英文、许可确认、安装范围、文件关联和 URL 协议。
+
+### 0.3.0 · 2026-12-14
+
+- 发布 [`@serpens-app/api`](packages/api/README.md)，为命令、事件和目录查询提供 TypeScript 接口。支持配置应用来源和运行时参数。
+
+### 0.2.0 · 2026-12-13
+
+- 新增[跨平台目录查询](docs/paths.md)和最小化到托盘。Windows 安装器增加启动应用、创建桌面快捷方式和开始菜单入口选项。
+
+### 0.1.0 · 2026-12-13
+
+- 首次发布 Python 框架、npm CLI 和脚手架，支持 Vue、React 和 HTML 模板。提供 Windows 与 Ubuntu 系统 WebView、Brownfield 与 Isolation 通信、权限控制及应用打包。

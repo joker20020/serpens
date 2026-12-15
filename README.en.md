@@ -94,3 +94,31 @@ Use the local artifact workflow to test a development build of the framework. [B
 | Global shortcuts (Windows preview) | [Plugin guide](docs/global-shortcut.md) and [tray restore example](examples/global-shortcut/) |
 | Application updates | [Signing and serving updates](docs/updater.md) |
 | Contributing | [Development environment, tests and pull requests](CONTRIBUTING.en.md) |
+
+## Changelog
+
+Releases appear newest first. Dates use Beijing time (UTC+8). Plugins have their own release versions.
+
+### 0.4.1 · 2026-12-15
+
+- **Windows tray** — Fixed blank custom menus on first open and after dismissal. WebView2 visibility now follows its host window.
+- **Frameless Windows apps** — Removed the bright strip along the top when resizing is enabled. All four edges and corners remain resizable, and maximized windows use the monitor's work area.
+- **Upgrade** — Run `uv add "serpens-desktop==0.4.1"` in `src-serpens/` and [rebuild the application](docs/windows-and-tray.md). Both fixes are in the Python host, so updating npm packages alone will leave the old behavior in place.
+
+### 0.4.0 · 2026-12-15
+
+- Added [multiple windows, embedded WebViews, dynamic menus and custom trays](docs/desktop-api.md), plus cross-window events, channels and binary resources.
+- Expanded [desktop plugins](docs/desktop-plugins.md) with TypeScript clients for global shortcuts, notifications and updates. Introduced an experimental macOS host.
+- Added Vite hot reload, a testing SDK and platform packaging tools. Windows installers gained English and Chinese UI, license acceptance, installation scopes, file associations and URL protocols.
+
+### 0.3.0 · 2026-12-14
+
+- Released [`@serpens-app/api`](packages/api/README.md) with typed commands, events and directory queries. Added configurable application origins and runtime settings.
+
+### 0.2.0 · 2026-12-13
+
+- Added [cross-platform directory queries](docs/paths.md) and minimize-to-tray support. Windows installers gained options to launch the app and create desktop and Start menu shortcuts.
+
+### 0.1.0 · 2026-12-13
+
+- Released the Python framework, npm CLI and project generator with Vue, React and HTML templates. Added native WebViews on Windows and Ubuntu, Brownfield and Isolation messaging, permissions and application packaging.
