@@ -105,6 +105,11 @@ SectionEnd
         assert read("InstallScope") == scope
         assert read("LicenseSHA256") == digest
         old = read("BundleDirectory")
+        assert Path(old).parent == destination / "versions"
+        assert Path(old).name.startswith("1.0.0-")
+        launcher = destination / f"{package}.exe"
+        original = launcher.read_bytes()
+        assert original.startswith(b"MZ")
         assert read("LicenseVersion") == "1.0.0"
         install(user if system else machine, expected=12)
         install()
@@ -119,7 +124,8 @@ SectionEnd
         install(changed, expected=3)
         assert blocker.read_bytes() == b"unrelated file"
         assert read("BundleDirectory") == old and read("LicenseSHA256") == digest
-        assert list(destination.glob("payload-*")) == [Path(old)]
+        assert list(destination.glob("versions/*")) == [Path(old)]
+        assert launcher.read_bytes() == original
         blocker.unlink()
         install(changed)
         assert read("DisplayVersion") == "1.1.0"
@@ -130,7 +136,8 @@ SectionEnd
         setup = build("1.2.0", exit_code=1)
         install(expected=2)
         assert read("BundleDirectory") == current and read("DisplayVersion") == "1.1.0"
-        assert list(destination.glob("payload-*")) == [Path(current)]
+        assert list(destination.glob("versions/*")) == [Path(current)]
+        assert launcher.read_bytes() != original
     finally:
         uninstall()
     with pytest.raises(FileNotFoundError):

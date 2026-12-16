@@ -10,6 +10,7 @@ import stat
 import sys
 
 from serpens.config import ProjectConfig
+from serpens.distribution.layout import same_installation
 from serpens.notification_identity import scheme, enabled
 
 
@@ -127,8 +128,7 @@ def uninstall(bundle, scope):
 
 
 def upgrade(bundle, previous):
-    if (not previous.is_absolute() or previous.parent != bundle.parent or previous == bundle
-            or not re.fullmatch(r"payload-[0-9a-f]{16}", previous.name)
+    if (not same_installation(previous, bundle)
             or not (previous / "manifest.json").is_file() or _linked(previous)):
         return
     from serpens.extensions.launch import migrate_autostart

@@ -9,6 +9,7 @@ import sys
 
 from serpens.activation import declarations
 from serpens.config import ProjectConfig
+from serpens.distribution.layout import installation_root
 from serpens.notification_identity import identity, scheme as notification_scheme
 
 
@@ -21,7 +22,7 @@ COMMAND = r"shell\open\command"
 def _model(config, bundle):
     return json.loads(json.dumps({
         "notification": identity(config),
-        "payload": bundle.name, "name": config.title or config.package_id,
+        "payload": bundle.relative_to(installation_root(bundle)).as_posix(), "name": config.title or config.package_id,
         "files": [asdict(f) for f in config.build.file_associations],
         "protocols": [asdict(p) for p in config.build.protocols],
     }))
@@ -31,20 +32,21 @@ def _entries(package, directory, model):
     """Group by command owner. Never set an extension default or touch UserChoice."""
     if not model:
         return {}
-    if not re.fullmatch(r"payload-[0-9a-f]{16}", model["payload"]):
+    bundle = directory / model["payload"]
+    if installation_root(bundle) != directory or bundle.relative_to(directory).as_posix() != model["payload"]:
         raise ValueError("Invalid installation receipt")
     files = [{k: v for k, v in item.items() if v is not None} for item in model["files"]]
     files, protocols = declarations(files, model["protocols"], None)
     notification = model.get("notification")
     if not (files or protocols or notification):
         return {}
-    bundle = directory / model["payload"]
     app = "Serpens." + package
     capabilities = rf"Software\Serpens\{package}\Capabilities"
     result = {}
 
     def handler(key, label, kind, icon=None):
         base = CLASSES + "\\" + key
+        # ShellExecuteEx callers need the actual window owner's PID and exit status.
         command = f'"{bundle / "runtime" / "pythonw.exe"}" -I -B "{bundle / "launch.py"}" --serpens-open {kind} "%1"'
         values = {
             (base, ""): label, (base, "SerpensOwner"): str(bundle),
@@ -158,8 +160,9 @@ def reconcile(registry, package, bundle, model):
     if registry.get(registration, "BundleDirectory") != _typed(str(bundle)):
         raise ValueError("Not the active bundle")
     receipt = registry.get(registration, RECEIPT)
-    old = _entries(package, bundle.parent, json.loads(receipt[0]) if receipt else None)
-    new = _entries(package, bundle.parent, model)
+    directory = installation_root(bundle)
+    old = _entries(package, directory, json.loads(receipt[0]) if receipt else None)
+    new = _entries(package, directory, model)
     managed = {}
     for base, values in old.items():
         command = (base + "\\" + COMMAND, "")

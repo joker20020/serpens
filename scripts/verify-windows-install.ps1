@@ -33,9 +33,9 @@ function Install-Bundle([string]$Archive, [switch]$UseRegisteredLocation) {
     $exitCode = Invoke-Installer $Archive -UseRegisteredLocation:$UseRegisteredLocation
     if ($exitCode -ne 0) { throw "Installer exited with status $exitCode" }
     $launcher = (Get-ItemProperty -LiteralPath $registration).BundleDirectory
-    if ([IO.Path]::GetFullPath((Split-Path -Parent $launcher)) -ne [IO.Path]::GetFullPath($destination) `
+    if ([IO.Path]::GetFullPath((Split-Path -Parent $launcher)) -ne (Join-Path $destination 'versions') `
             -or -not (Test-Path -LiteralPath $shortcut) `
-            -or $shortcutReader.CreateShortcut($shortcut).TargetPath -ne (Join-Path $launcher 'runtime\pythonw.exe')) {
+            -or $shortcutReader.CreateShortcut($shortcut).TargetPath -ne (Join-Path $destination "$packageId.exe")) {
         throw 'The installer selected an unexpected bundle directory or shortcut.'
     }
     return $launcher

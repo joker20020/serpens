@@ -42,8 +42,11 @@ def setup(bundle, extension="memo", scheme="sp-test"):
     return _model(SimpleNamespace(package_id="demo", title="Demo", build=build, plugins=()), bundle)
 
 
-def test_upgrade_changes_only_managed_entries(tmp_path):
+@pytest.mark.parametrize("versioned", [False, True])
+def test_upgrade_changes_only_managed_entries(tmp_path, versioned):
     a, b = (tmp_path / ("payload-" + c*16) for c in "ab")
+    if versioned:
+        b = tmp_path / "versions" / ("1.0.0-" + "b"*16)
     registry = MemoryRegistry()
     choice = (CLASSES + r"\.memo", "")
     registry.data[choice] = ("Existing.Editor", 1)

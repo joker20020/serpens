@@ -69,7 +69,7 @@ def test_current_user_deployment(format, monkeypatch, tmp_path):
     keep = data / "settings.txt"
     try:
         bundle = installed()
-        assert (bundle if msi else bundle.parent) == destination
+        assert bundle == destination if msi else bundle.parent == destination / "versions"
         assert link.is_file()
         cache.parent.mkdir(parents=True)
         cache.write_bytes(b"cache")
@@ -82,7 +82,7 @@ def test_current_user_deployment(format, monkeypatch, tmp_path):
     finally:
         if msi:
             execute("msiexec.exe", "/x", package, "/qn", "/norestart")
-        elif installed().parent == destination:
+        elif installed().parent == destination / "versions":
             copy = tmp_path / "uninstall-test.exe"
             shutil.copyfile(destination / "Uninstall.exe", copy)
             execute(copy, "/S", f"_?={destination}")

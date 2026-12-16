@@ -89,7 +89,7 @@ def exercise(base, package, mode, root):
     kernel = c.windll.kernel32
     try:
         active = Path(read(registration, "BundleDirectory"))
-        assert active.parent == root
+        assert active.parent == root / "versions"
         assert read(extension + r"\OpenWithProgids", prog) is None
         assert str(active) in read(scheme + r"\shell\open\command")
         assert str(active) in read(classes + "\\" + prog + r"\DefaultIcon")

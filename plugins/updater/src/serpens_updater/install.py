@@ -11,7 +11,11 @@ def windows_install(config, path):
 
     registration = rf"Software\Microsoft\Windows\CurrentVersion\Uninstall\{config.package_id}"
     bundle = config.root.parent
-    if not re.fullmatch(r"payload-[0-9a-f]{16}", bundle.name):
+    if re.fullmatch(r"payload-[0-9a-f]{16}", bundle.name):
+        source = bundle.name
+    elif bundle.parent.name == "versions" and re.fullmatch(re.escape(config.version) + r"-[0-9a-f]{16}", bundle.name):
+        source = "versions\\" + bundle.name
+    else:
         raise OSError("Updates require an installed Windows application")
     matches = []
     for hive, scope in ((winreg.HKEY_CURRENT_USER, "currentUser"), (winreg.HKEY_LOCAL_MACHINE, "perMachine")):
@@ -34,7 +38,7 @@ def windows_install(config, path):
     scope = matches[0]
     # Machine updates must allow the installer to request interactive elevation.
     flags = ["/S"] if scope == "currentUser" else []
-    subprocess.Popen([str(path), *flags, f"/SERPENS-SCOPE={scope}", f"/SERPENS-FROM={bundle.name}",
+    subprocess.Popen([str(path), *flags, f"/SERPENS-SCOPE={scope}", f"/SERPENS-FROM={source}",
                       f"/SERPENS-PID={os.getpid()}"], cwd=path.parent)
 
 

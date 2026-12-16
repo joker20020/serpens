@@ -123,7 +123,7 @@ LAUNCH = r'''
   Goto done
 launch:
   SetOutPath "$INSTDIR"
-  Exec '"$INSTDIR\@PAYLOAD\runtime\pythonw.exe" -I -B "$INSTDIR\@PAYLOAD\launch.py"'
+  Exec '"$INSTDIR\@ID.exe"'
 done:
 '''
 

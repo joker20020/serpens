@@ -8,11 +8,12 @@ import pytest
 
 @pytest.mark.parametrize("scope,legacy", [("currentUser", False), ("currentUser", True),
                                           ("perMachine", False), ("perMachine", True)])
-def test_windows_updater_checks_scope_and_uses_interactive_elevation(tmp_path, monkeypatch, scope, legacy):
+@pytest.mark.parametrize("relative", ["payload-0123456789abcdef", "versions/1.0.0-0123456789abcdef"])
+def test_windows_updater_checks_scope_and_uses_interactive_elevation(tmp_path, monkeypatch, scope, legacy, relative):
     monkeypatch.syspath_prepend(str(Path(__file__).parents[2] / "plugins/updater/src"))
     from serpens_updater import install
 
-    payload = tmp_path / "payload-0123456789abcdef"
+    payload = tmp_path / relative
     config = SimpleNamespace(root=payload / "app", package_id="scope-demo", version="1.0.0")
     registration = {"BundleDirectory": str(payload), "DisplayVersion": config.version}
     if not legacy:
@@ -49,7 +50,7 @@ def test_windows_updater_checks_scope_and_uses_interactive_elevation(tmp_path, m
     args, = calls
     assert ("/S" in args) == (scope == "currentUser")
     assert f"/SERPENS-SCOPE={scope}" in args
-    assert f"/SERPENS-FROM={payload.name}" in args
+    assert "/SERPENS-FROM=" + relative.replace("/", "\\") in args
     assert not any(arg.startswith("/SERPENS-ACCEPT-LICENSE") for arg in args)
     calls.clear()
     registration["DisplayVersion"] = "1.1.0"

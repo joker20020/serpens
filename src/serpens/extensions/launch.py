@@ -9,6 +9,7 @@ import subprocess
 import sys
 
 from serpens.activation import parse_open
+from serpens.distribution.layout import same_installation
 from .base import Refused, Service
 
 
@@ -64,6 +65,9 @@ def _launcher(config):
         raise Refused("NOT_INSTALLED")
     if sys.platform == "darwin":
         return [str(bundle.parents[1] / "MacOS" / config.package_id)]
+    if sys.platform == "win32" and bundle.parent.name == "versions":
+        from serpens.distribution.layout import installation_root
+        return [str(installation_root(bundle) / (config.package_id + ".exe"))]
     executable = "pythonw.exe" if sys.platform == "win32" else "bin/python3"
     return [str(bundle / "runtime" / executable), "-I", "-B", str(bundle / "launch.py")]
 
@@ -96,11 +100,12 @@ def migrate_autostart(config, previous_payload):
 
     previous = Path(previous_payload)
     active = config.root.parent
-    if (not previous.is_absolute() or previous.parent != active.parent or previous == active
-            or not all(re.fullmatch("payload-[0-9a-f]{16}", d.name) for d in (previous, active))):
+    if not same_installation(previous, active):
         return
     name = "Serpens." + config.package_id
     expected = subprocess.list2cmdline([str(previous / "runtime/pythonw.exe"), "-I", "-B", str(previous / "launch.py")])
+    if previous.parent.name == "versions":
+        expected = subprocess.list2cmdline([str(previous.parents[1] / (config.package_id + ".exe"))])
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run",
                             0, winreg.KEY_QUERY_VALUE | winreg.KEY_SET_VALUE) as key:

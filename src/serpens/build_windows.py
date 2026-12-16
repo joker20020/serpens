@@ -19,6 +19,7 @@ def _script(bundle, target, package_id, version, payload, *, title=None, icon=No
     if settings.license and licenses is None:
         raise ValueError("Missing prepared installer license data")
     files = _literal(bundle / "*")
+    launcher = _literal(target.parent / "launcher.exe")
     output = _literal(target)
     name = _literal(title or package_id)
     registration = rf"Software\Microsoft\Windows\CurrentVersion\Uninstall\{package_id}"
@@ -134,7 +135,7 @@ FunctionEnd
   WriteRegDWORD SHCTX "{registration}" "${{preference}}" $0
   ClearErrors
   ${{If}} $0 = 1
-    CreateShortCut "${{folder}}\{package_id}.lnk" "$INSTDIR\{payload}\runtime\pythonw.exe" '-I -B "$INSTDIR\{payload}\launch.py"'{shortcut_icon}
+    CreateShortCut "${{folder}}\{package_id}.lnk" "$INSTDIR\{package_id}.exe" ''{shortcut_icon}
     ${{IfNot}} ${{Errors}}
       StrCpy ${{currentTarget}} "$INSTDIR\{payload}"
     ${{EndIf}}
@@ -156,7 +157,7 @@ FunctionEnd
   ClearErrors
 !macroend
 
-; Only delete a verified sibling payload after all managed links have moved off it.
+; Only delete a managed version after all managed links have moved off it.
 !macro DefineCleanup prefix
 Function ${{prefix}}CleanupPayload
   Pop $2
@@ -165,12 +166,17 @@ Function ${{prefix}}CleanupPayload
   StrCmp $2 $StartTarget finished
   StrCmp $2 $DesktopTarget finished
   ${{GetParent}} "$2" $0
+  StrCmp $0 "$INSTDIR\versions" 0 legacy
+  ${{GetFileName}} "$2" $0
+  IfFileExists "$2\.serpens-{package_id}-$0" verified finished
+legacy:
   StrCmp $0 "$INSTDIR" 0 finished
   ${{GetFileName}} "$2" $0
   StrCpy $1 $0 8
   StrCmp $1 "payload-" 0 finished
   StrLen $1 $0
   StrCmp $1 24 0 finished
+verified:
   IfFileExists "$2\manifest.json" 0 finished
   RMDir /r /REBOOTOK "$2"
 finished:
@@ -224,10 +230,14 @@ install_here:
   StrCmp $PreviousPayload "$INSTDIR\$UpdateFrom" extract update_failed
 extract:
   StrCmp $PreviousPayload "$INSTDIR\{payload}" verify_active
+  IfFileExists "$INSTDIR\{payload}\*.*" publication_conflict
   ClearErrors
   SetOutPath "$INSTDIR\{payload}"
   File /r "{files}"
   IfErrors extraction_failed
+  FileOpen $1 "$INSTDIR\{payload}\.serpens-{package_id}-{PureWindowsPath(payload).name}" w
+  IfErrors extraction_failed
+  FileClose $1
   ClearErrors
   ExecWait '"$INSTDIR\{payload}\runtime\python.exe" -I -B "$INSTDIR\{payload}\launch.py" --ensure-runtime' $0
   IfErrors no_runtime
@@ -242,6 +252,7 @@ extraction_failed:
 discard_payload:
   SetOutPath "$INSTDIR"
   RMDir /r "$INSTDIR\{payload}"
+  RMDir "$INSTDIR\versions"
   SetErrorLevel $0
   Abort
 verify_active:
@@ -261,6 +272,16 @@ runtime_ready:
   ClearErrors
   IfFileExists "$INSTDIR\Uninstall.previous.exe" publication_blocked
   IfFileExists "$INSTDIR\Uninstall.new.exe" publication_blocked
+  IfFileExists "$INSTDIR\{package_id}.previous.exe" publication_blocked
+  IfFileExists "$INSTDIR\{package_id}.new.exe" publication_blocked
+  IfFileExists "$INSTDIR\{package_id}.exe" 0 stage_launcher
+  StrCmp $PreviousPayload "" publication_blocked
+  ${{GetParent}} "$PreviousPayload" $0
+  StrCmp $0 "$INSTDIR\versions" 0 publication_blocked
+stage_launcher:
+  ClearErrors
+  File "/oname={package_id}.new.exe" "{launcher}"
+  IfErrors publication_failed
   WriteUninstaller "$INSTDIR\Uninstall.new.exe"
   IfErrors publication_failed
   IfFileExists "$INSTDIR\Uninstall.exe" 0 publish_uninstaller
@@ -269,6 +290,12 @@ runtime_ready:
 publish_uninstaller:
   Rename "$INSTDIR\Uninstall.new.exe" "$INSTDIR\Uninstall.exe"
   IfErrors restore_uninstaller
+  IfFileExists "$INSTDIR\{package_id}.exe" 0 publish_launcher
+  Rename "$INSTDIR\{package_id}.exe" "$INSTDIR\{package_id}.previous.exe"
+  IfErrors remove_uninstaller
+publish_launcher:
+  Rename "$INSTDIR\{package_id}.new.exe" "$INSTDIR\{package_id}.exe"
+  IfErrors restore_launcher
   WriteRegStr SHCTX "{registration}" "DisplayName" "{name}"
   WriteRegStr SHCTX "{registration}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegStr SHCTX "{registration}" "DisplayVersion" "{version}"
@@ -299,6 +326,7 @@ registered_open:
   IfFileExists "$INSTDIR\{payload}\runtime\Lib\site-packages\serpens\distribution\cleanup.py" 0 skip_migration
   ExecWait '"$INSTDIR\{payload}\runtime\python.exe" -I -B -m serpens.distribution.cleanup upgrade "$PreviousPayload"' $0
 skip_migration:
+  Delete "$INSTDIR\{package_id}.previous.exe"
   Delete "$INSTDIR\Uninstall.previous.exe"
   ClearErrors
   !insertmacro ApplyShortcut ${{StartMenu}} "StartMenuShortcut" "$SMPROGRAMS" $OldStartTarget $StartTarget
@@ -312,14 +340,21 @@ skip_migration:
   Goto done
 restore_values:
 {rollback}
+  Delete "$INSTDIR\{package_id}.exe"
+restore_launcher:
+  Rename "$INSTDIR\{package_id}.previous.exe" "$INSTDIR\{package_id}.exe"
+remove_uninstaller:
   Delete "$INSTDIR\Uninstall.exe"
 restore_uninstaller:
   Rename "$INSTDIR\Uninstall.previous.exe" "$INSTDIR\Uninstall.exe"
 publication_failed:
+  Delete "$INSTDIR\{package_id}.new.exe"
   Delete "$INSTDIR\Uninstall.new.exe"
 publication_blocked:
   StrCmp $PreviousPayload "$INSTDIR\{payload}" +2
   RMDir /r "$INSTDIR\{payload}"
+  RMDir "$INSTDIR\versions"
+publication_conflict:
   MessageBox MB_OK|MB_ICONSTOP "$(Sp_register_error)" /SD IDOK
   SetErrorLevel 3
   Abort
@@ -364,6 +399,8 @@ skip_cache:
   DeleteRegKey SHCTX "{registration}"
 remove_local:
   RMDir /r /REBOOTOK "$INSTDIR\{payload}"
+  RMDir /REBOOTOK "$INSTDIR\versions"
+  Delete /REBOOTOK "$INSTDIR\{package_id}.exe"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
 SectionEnd
@@ -375,6 +412,8 @@ def build_installer(bundle: Path, output: Path, package_id: str, version: str, *
                     settings: BuildSettings = BuildSettings(), notifications=False) -> Path:
     if not re.fullmatch(r"[a-z][a-z0-9-]+", package_id) or not re.fullmatch(r"\d+\.\d+\.\d+", version):
         raise ValueError("Invalid installer name or version")
+    if package_id == "uninstall" or re.fullmatch(r"con|prn|aux|nul|com[1-9]|lpt[1-9]", package_id):
+        raise ValueError("Reserved Windows executable name")
     configured = os.getenv("SERPENS_MAKENSIS")
     compiler = Path(configured or shutil.which("makensis") or
                     Path(os.environ.get("ProgramFiles(x86)", "C:/Program Files (x86)")) / "NSIS" / "makensis.exe")
@@ -392,7 +431,10 @@ def build_installer(bundle: Path, output: Path, package_id: str, version: str, *
         target = temporary / output.name
         script = temporary / "install.nsi"
         licenses = pages.prepare_licenses(bundle / "app", settings, version, temporary)
-        script.write_text(_script(bundle, target, package_id, version, f"payload-{token}", title=title, icon=icon,
+        from serpens.distribution.launcher import build_launcher
+        payload = rf"versions\{version}-{token}"
+        build_launcher(temporary, payload, bundle / "app" / icon if icon else None)
+        script.write_text(_script(bundle, target, package_id, version, payload, title=title, icon=icon,
                                   settings=settings, licenses=licenses, notifications=notifications),
                           encoding="utf-8-sig")
         subprocess.run([str(compiler), "/V2", str(script)], env=environment, check=True, timeout=settings.nsis_timeout_seconds)

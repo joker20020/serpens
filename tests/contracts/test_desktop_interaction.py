@@ -22,7 +22,8 @@ def config(tmp_path, monkeypatch):
                            plugins=(("autostart", "serpens-autostart"),))
 
 
-def test_upgrade_only_migrates_owned_autostart(config, monkeypatch, tmp_path):
+@pytest.mark.parametrize("versioned", [False, True])
+def test_upgrade_only_migrates_owned_autostart(config, monkeypatch, tmp_path, versioned):
     values = {}
 
     def read(key, name):
@@ -37,8 +38,10 @@ def test_upgrade_only_migrates_owned_autostart(config, monkeypatch, tmp_path):
     monkeypatch.setitem(sys.modules, "winreg", winreg)
     monkeypatch.setattr(launch.sys, "platform", "win32")
     old, new = (tmp_path / ("payload-" + c * 16) for c in "ab")
+    if versioned:
+        new = tmp_path / "versions" / ("1.2.3-" + "b" * 16)
     for path in (old, new):
-        path.mkdir()
+        path.mkdir(parents=True)
         (path / "manifest.json").write_bytes(b"{}")
     config.root = old / "app"
     auto = launch.AutoStart("autostart", config)

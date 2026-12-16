@@ -253,7 +253,7 @@ def verify(project, base):
                     block.unlink()
             subprocess.run(cmd, check=True, timeout=120)
             bundle = Path(read(registration, "BundleDirectory"))
-            assert bundle.parent == root and read(registration, "InstallerLanguage") == language
+            assert bundle.parent == root / "versions" and read(registration, "InstallerLanguage") == language
             assert link.exists() == (not index)
             assert read(identity, "DisplayName") == package and Path(read(identity, "IconUri")).is_file()
             assert str(bundle) in read(protocol + r"\shell\open\command")
@@ -265,7 +265,7 @@ def verify(project, base):
         cold(*previous)
         print("protocol and notification cold starts passed")
     finally:
-        if exists(identity) and Path(read(identity, "SerpensOwner")).parent == root:
+        if exists(identity) and Path(read(identity, "SerpensOwner")).parent == root / "versions":
             Manager.history.clear(package)
         if (root / "Uninstall.exe").exists() and Path(read(registration, "InstallLocation")) == root:
             copy = base / "remove.exe"
