@@ -4,6 +4,8 @@
 
 Serpens 提供 Vue、React 和静态 HTML 模板。脚手架生成项目文件和 `src-serpens/pyproject.toml`。开发者在 `src-serpens/` 显式执行 `uv sync`，生成 `uv.lock` 和 `.venv`。开发、诊断与构建使用该环境。
 
+仓库开发版的三个模板均已配置 `[build.python]` 下的 `mode = "cython"`，`uv sync` 会同时安装 dev 组中的 Cython 和 setuptools。系统 C 编译器由开发机提供。运行 `uv run --no-sync serpens doctor` 查看探测结果，必要时用 `--compiler` 或 `SERPENS_CC` [指定编译器位置](release.md#检查和选择编译器)。本地开发版请使用[同批次构建的 wheel 和 npm 包](release.md#用本地产物验证安装入口)创建应用。
+
 从 npm 或 PyPI 安装成品后，可按 Quickstart 创建项目、编辑前后端并构建桌面安装包。[使用分发版开发应用](quickstart.md)
 
 ## 开发版的一次性事件

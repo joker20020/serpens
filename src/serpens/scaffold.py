@@ -11,6 +11,7 @@ import sys
 from serpens._files import publish_directory
 from serpens.config import DEFAULT_APP_VERSION, DEFAULT_HEIGHT, DEFAULT_WIDTH, RuntimeSettings
 from serpens.origins import DEFAULT_ORIGINS
+from serpens.tooling.native import BUILD_DEPENDENCIES
 
 
 DISTRIBUTION = "serpens-desktop"
@@ -21,6 +22,24 @@ _DESKTOP_IGNORES = ".venv/\n.serpens/\n.artifacts/\n__pycache__/\n"
 _ENVIRONMENT_HELP = """In `src-serpens/`, run `uv sync` to create the project's virtual environment and lockfile.
 On Ubuntu 24.04, first run `uv venv --python /usr/bin/python3 --system-site-packages`
 so the environment can load the desktop's GI bindings.
+"""
+_BUILD_HELP = """
+## Compile the desktop app
+
+`uv sync` installs Cython and setuptools as development dependencies. The default
+`cython` mode compiles the app's Python files to native extensions. Install the
+compiler on the development machine.
+
+- Windows x64 requires Visual Studio Build Tools with Desktop development with C++
+  and the Windows SDK. Install NSIS for the installer or set `SERPENS_MAKENSIS`.
+- On Ubuntu run `sudo apt install build-essential python3-dev`.
+- On macOS install Xcode Command Line Tools with `xcode-select --install`.
+
+Run `uv run --no-sync serpens doctor` in `src-serpens/` to check compiler detection.
+Use `--compiler` or `SERPENS_CC` to select a Visual Studio directory or x64
+`cl.exe` on Windows, or a C compiler executable on Linux and macOS.
+Use `--format bundle --python-mode source` for a Windows or Linux directory build
+without a C compiler. This includes Python source files.
 """
 
 
@@ -61,6 +80,7 @@ def _desktop(root, templates, app_id, title, version, wheel):
     project = (
         f'[project]\nname = "{project_name}"\nversion = "{DEFAULT_APP_VERSION}"\nrequires-python = ">=3.11"\n'
         f'dependencies = ["{DISTRIBUTION}=={version}"]\n'
+        f'\n[dependency-groups]\ndev = {json.dumps(BUILD_DEPENDENCIES)}\n'
     )
     if wheel is not None:
         project += f'\n[tool.uv.sources]\n{DISTRIBUTION} = {{ path = {json.dumps(wheel.as_posix())} }}\n'
@@ -70,7 +90,8 @@ def _desktop(root, templates, app_id, title, version, wheel):
         f'width = {DEFAULT_WIDTH}\nheight = {DEFAULT_HEIGHT}\n'
         f'title = {json.dumps(title, ensure_ascii=False)}\n'
         'verify = "app:verify_roundtrip"\nwindows = ["main"]\n'
-        '\n[app.icon]\nwindows = "icons/serpens.ico"\nlinux = "sdk/serpens.png"\n',
+        '\n[app.icon]\nwindows = "icons/serpens.ico"\nlinux = "sdk/serpens.png"\n'
+        '\n[build.python]\nmode = "cython"\n',
         encoding="utf-8",
     )
 
@@ -94,6 +115,8 @@ def _frontend(root, templates, template, app_id, cli, api):
             + "Run `npm run serpens build` to package the desktop app.\n"
             + "Edit `src-serpens/sdk/startup.html` and `startup.css` to customize the desktop startup page.\n"
             + "Run `npm run serpens -- plugin add <name-or-wheel>` to install a Serpens plugin.\n"
+            + _BUILD_HELP
+            + "\nRun `npm run serpens -- build --format bundle` from the project root.\n"
         )
 
 
@@ -141,7 +164,9 @@ def create_project(directory: Path, *, template: str, desktop_only: bool,
                     f"# {app_id}\n\n" + _ENVIRONMENT_HELP
                     + "From `src-serpens/`, run `uv run --no-sync serpens dev` to open the app.\n"
                     + "Edit the startup markup in `brownfield/index.html` and `isolation/index.html`.\n"
-                    + "Run `uv run --no-sync serpens plugin add <name-or-wheel>` to install a Serpens plugin.\n",
+                    + "Run `uv run --no-sync serpens plugin add <name-or-wheel>` to install a Serpens plugin.\n"
+                    + _BUILD_HELP
+                    + "\nRun `uv run --no-sync serpens build --format bundle` in `src-serpens/`.\n",
                     encoding="utf-8",
                 )
             else:

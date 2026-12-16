@@ -103,6 +103,7 @@ Releases appear newest first. Dates use Beijing time (UTC+8). Plugins have their
 
 ### Unreleased
 
+- All three starters install Cython and setuptools through `uv sync`. Run `serpens doctor` to check compiler detection. Use `--compiler` or `SERPENS_CC` to select a local toolchain.
 - Builds compile application modules with Cython by default. Use `--python-mode source` to keep Python sources. The builder filters tests and development dependencies and reports file counts and sizes in the [manifest](docs/release.md#应用代码打包模式).
 - The [Windows installer](docs/windows-installer.md#安装目录与升级) adds a top-level application executable and versioned runtime directories. Apps with in-app updates need the matching Python updater plugin.
 

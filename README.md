@@ -99,6 +99,7 @@ Serpens 0.4.0 增加了自绘标题栏、按动作授权的窗口控制和[自�
 
 ### 开发中
 
+- 三种模板通过 `uv sync` 准备 Cython 和 setuptools。`serpens doctor` 显示编译器探测结果，支持用 `--compiler` 或 `SERPENS_CC` [指定编译器](docs/release.md#检查和选择编译器)。
 - 构建默认用 Cython 将应用 Python 模块编译为原生扩展，可用 `--python-mode source` 保留源码。新增测试文件和开发依赖过滤及按目录统计的[构建清单](docs/release.md#应用代码打包模式)。
 - [Windows 安装器](docs/windows-installer.md#安装目录与升级)在根目录提供应用 EXE，按版本管理运行文件。使用应用内更新时需同步更新 Python 端 updater。
 

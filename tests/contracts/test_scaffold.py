@@ -7,6 +7,22 @@ import pytest
 
 from serpens.__main__ import main
 from serpens.config import ProjectConfig
+from serpens.tooling.native import BUILD_DEPENDENCIES
+
+
+@pytest.mark.parametrize("template", ["vue", "react", "vanilla"])
+def test_starter_syncs_native_build_dependencies(tmp_path, monkeypatch, template):
+    root = tmp_path / "native-starter"
+    monkeypatch.setattr(sys, "argv", ["serpens", "init", str(root), "--template", template])
+    assert main() == 0
+    desktop = root / "src-serpens"
+    project = tomllib.loads((desktop / "pyproject.toml").read_text(encoding="utf-8"))
+    settings = tomllib.loads((desktop / "serpens.toml").read_text(encoding="utf-8"))
+    assert project["dependency-groups"]["dev"] == list(BUILD_DEPENDENCIES)
+    assert len(project["project"]["dependencies"]) == 1
+    assert settings["build"]["python"]["mode"] == "cython"
+    assert "--compiler" in (root / "README.md").read_text(encoding="utf-8")
+    assert not (desktop / ".venv").exists() and not (desktop / "uv.lock").exists()
 
 
 @pytest.mark.parametrize(("template", "source", "dependency"), [

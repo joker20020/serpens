@@ -37,7 +37,31 @@ npm run serpens -- build --format bundle --python-mode cython --mode isolation
 uv run --no-sync serpens build --format bundle --python-mode source
 ```
 
-构建机首次编译时，uv 在隔离环境中解析 Cython 和 setuptools。离线构建需预先缓存对应 Python 和平台的工具。构建不会向项目环境添加编译依赖。每个应用 `.py` 的相对路径应能映射到合法的模块名，包的 `__init__.py` 也会编译。额外的脚本、`.pyw`、`.pyx` 等非普通模块应通过 `build.exclude` 排除或使用源码模式。编译报错会中止构建，不会降级为源码。Windows 的 NSIS 安装包在两种模式下都要编译启动程序。仅制作 `source` 目录包可以跳过 C 工具链。
+开发版的 Vue、React 和原生 HTML 模板在 `pyproject.toml` 的 dev 组声明 Cython 和 setuptools。在 `src-serpens/` 运行一次 `uv sync`，构建会使用项目环境中已同步的工具。默认打包会过滤仅用于开发的依赖。旧项目或执行过 `uv sync --no-dev` 的环境如果缺少兼容版本，构建会通过 uv 临时创建隔离环境，首次使用可能需要联网。已有项目可运行 `uv add --dev "cython>=3.1,<4" "setuptools>=75"` 并提交更新后的锁文件。
+
+每个应用 `.py` 的相对路径应能映射到合法的模块名，包的 `__init__.py` 也会编译。额外的脚本、`.pyw`、`.pyx` 等非普通模块应通过 `build.exclude` 排除或使用源码模式。编译报错会中止构建，不会降级为源码。Windows 的 NSIS 安装包和 macOS 应用在两种模式下都要编译启动程序。Windows 和 Ubuntu 仅制作 `source` 目录包可以跳过 C 工具链。
+
+### 检查和选择编译器
+
+在前端项目根目录运行 `npm run serpens doctor`，或在 `src-serpens/` 运行 `uv run --no-sync serpens doctor`。查看 JSON 中的 `compiler.available`，探测成功时 `compiler.path` 显示程序路径，失败时 `compiler.error` 提示缺少的工具。编译器不可用时仍可开发和调试。
+
+优先级为 `--compiler`、环境变量 `SERPENS_CC`、系统自动探测。选择只影响构建机。Windows 自动使用已初始化的 x64 开发者命令行，或通过 Visual Studio Installer 的 `vswhere.exe` 定位工具链。手动指定时可传 Visual Studio 安装目录、`vcvars64.bat` 或安装目录内的 x64 `cl.exe`。Cython 与 NSIS 启动程序会共用该工具链。以下示例中的目录请替换为本机路径。
+
+```powershell
+npm run serpens -- doctor --compiler "D:\Microsoft Visual Studio\2022\Community"
+npm run serpens -- build --format bundle --compiler "D:\Microsoft Visual Studio\2022\Community"
+
+# 当前 PowerShell 会话的后续构建复用该目录
+$env:SERPENS_CC = 'D:\Microsoft Visual Studio\2022\Community'
+npm run serpens build
+```
+
+Ubuntu 和 macOS 可传入 GCC 或 Clang 可执行文件。没有显式选择时会先检查系统 `CC`。在 Ubuntu 的 `src-serpens/` 中可运行以下命令。
+
+```bash
+uv run --no-sync serpens doctor --compiler /usr/bin/gcc
+uv run --no-sync serpens build --format bundle --compiler /usr/bin/gcc
+```
 
 编译范围是应用后端。保留 CPython、框架、插件和依赖原有的运行文件，包内仍可见引导脚本 `launch.py`、库源码、前端资源与配置。原生扩展仍可被分析，字符串常量可能直接可读。不要在代码、前端或配置中存放发布凭据和服务端密钥。
 
