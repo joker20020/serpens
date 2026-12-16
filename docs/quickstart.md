@@ -198,14 +198,14 @@ npm run serpens -- build --format bundle
 不使用 Node.js 时，先按第 1 步准备系统依赖，再用 uv 从 PyPI 运行脚手架。以下是独立的创建流程，使用新目录即可。
 
 ```bash
-uv tool run --from serpens-desktop serpens init text-counter --template vanilla
+uv tool run --refresh-package serpens-desktop --from serpens-desktop serpens init text-counter --template vanilla
 cd text-counter/src-serpens
 # 仅 Ubuntu 先执行 uv venv --python /usr/bin/python3 --system-site-packages
 uv sync
 uv run --no-sync serpens dev
 ```
 
-已有独立工具环境的用户，也可以用 `python -m pip install serpens-desktop` 安装后运行 `serpens init text-counter --template vanilla`。
+`--refresh-package serpens-desktop` 让 uv 在创建项目时重新检查框架版本，避免沿用本机缓存的旧模板。创建后，项目使用 `pyproject.toml` 指定的版本。已有独立工具环境的用户也可以用 `python -m pip install --upgrade serpens-desktop` 安装后运行 `serpens init text-counter --template vanilla`。
 
 看到 **Hello, Serpens!** 后关闭窗口。保持在 `src-serpens/` 下，按第 3、4 步修改当前目录的 `app.py` 和 `capabilities.toml`。然后在 `brownfield/index.html` 和 `isolation/index.html` 中各自替换整个 `<main id="app">…</main>`，保留两份文件原有的启动页和安全策略。
 
