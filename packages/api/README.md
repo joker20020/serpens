@@ -1,6 +1,10 @@
 # @serpens-app/api
 
-In 0.4.0, import the `window`, `webview`, `webviewWindow`, `dpi`, `menu`, `tray`, `image`, `mocks` and `app` subpaths for desktop features. See [desktop permissions](https://github.com/joker20020/serpens/blob/main/docs/desktop-api.md) and [scoped events and resources](https://github.com/joker20020/serpens/blob/main/docs/ipc-resources.md).
+Use the same version of `@serpens-app/api`, `@serpens-app/cli` and the Python
+`serpens-desktop` package. Serpens 0.5 compiles application modules with Cython
+by default. Existing IPC calls work in both native and source builds.
+
+Import the `window`, `webview`, `webviewWindow`, `dpi`, `menu`, `tray`, `image`, `mocks` and `app` subpaths for desktop features. See [desktop permissions](https://github.com/joker20020/serpens/blob/main/docs/desktop-api.md) and [scoped events and resources](https://github.com/joker20020/serpens/blob/main/docs/ipc-resources.md).
 
 Typed ES modules for Serpens desktop applications. Install the package in the frontend project.
 

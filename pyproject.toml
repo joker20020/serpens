@@ -1,6 +1,8 @@
 [project]
 name = "serpens-desktop"
-version = "0.4.2"
+description = "Desktop apps with a Python backend, system WebView, permission-scoped IPC and native application builds"
+readme = "docs/pypi.md"
+version = "0.5.0"
 requires-python = ">=3.11"
 dependencies = [
     "cryptography>=45",
