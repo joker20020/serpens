@@ -4,9 +4,9 @@ Serpens Updater 是独立 wheel。应用启动后立即检查更新，默认每�
 
 ## 启用插件
 
-**Windows 开发版升级注意事项**　已发布的 Python 插件 0.1.1 只识别旧的 `payload-<hash>` 目录。使用新版 NSIS 布局时，请在构建应用前按下文安装同一提交生成的 updater wheel。新版插件兼容旧目录和 `versions/<版本>-<hash>`，会核对活动版本、目录和安装范围。仅升级 npm 客户端无法更新安装逻辑。
+**Windows 升级到 Serpens 0.5**　使用新版 NSIS 安装目录的应用需要 Python 插件 **0.1.2 或更高版本**。在现有项目的 `src-serpens/` 中运行 `uv add "serpens-updater>=0.1.2"`，再重新构建安装包。0.1.2 兼容旧的 `payload-<hash>` 和新的 `versions/<版本>-<hash>`，会核对活动版本、目录和安装范围。仅更新 npm 客户端无法升级安装逻辑。
 
-在已执行 `uv sync` 的 Serpens 0.4.0 或更高版本项目根目录安装 Python 插件与可选的 TypeScript 客户端。本文的进度、诊断和重试接口需要插件 0.1.1。如果 PyPI 尚未提供对应版本，请按本节下方的本地 wheel 步骤安装后端。
+首次接入时，在已经执行 `uv sync` 的项目根目录安装 Python 插件与可选的 TypeScript 客户端。进度、诊断和重试接口需要插件 0.1.1 或更高版本。
 
 ```sh
 npm run serpens -- plugin add serpens-updater
@@ -16,10 +16,14 @@ npm install @serpens-app/plugin-updater
 纯 Python 项目可在 `src-serpens/` 运行 `uv run --no-sync serpens plugin add serpens-updater`。先完成下文的签名源和窗口权限配置，再从前端调用更新器。
 
 ```ts
-import { updater } from "@serpens-app/plugin-updater"
+import { updater, type UpdateEvent } from "@serpens-app/plugin-updater"
 
+const stop = await updater.onChange("stable", (event: UpdateEvent) => {
+  console.log(event.channel, event.state, event.downloadedBytes)
+})
 const result = await updater.check("stable", { timeoutMs: 35_000 })
 console.log(result.state, result.version)
+await stop()
 ```
 
 如已使用 `@serpens-app/plugin-desktop`，可直接从中导入同一 `updater`。如需使用本地包，可从 Serpens 仓库构建 wheel。
@@ -31,7 +35,7 @@ uv build --wheel --out-dir .artifacts/wheels plugins/updater
 在已运行 `uv sync` 的应用目录安装插件。将以下路径替换为 wheel 的实际路径。纯 Python 项目从 `src-serpens/` 运行 `uv run --no-sync serpens plugin add` 并传入同一 wheel。[插件安装与权限](plugins.md#通过-cli-安装)
 
 ```text
-npm run serpens -- plugin add "/path/to/serpens_updater-0.1.1-py3-none-any.whl"
+npm run serpens -- plugin add "/path/to/serpens_updater-0.1.2-py3-none-any.whl"
 ```
 
 安装命令更新应用的 uv 依赖和锁文件，并在 `serpens.toml` 中启用插件。
@@ -155,7 +159,7 @@ uv run --no-sync python -m serpens_updater sign --private-key ../serpens-update-
 
 | 平台 | 安装流程 |
 | --- | --- |
-| Windows 11 x64 | 开发版核对 HKCU 与 64 位 HKLM 的活动目录、版本和范围，兼容仅有 HKCU 记录的旧版。当前用户更新默认静默，全机更新使用交互提升。安装进程等待旧应用退出并再次核对活动目录。更新插件不代替用户接受新许可。详见[安装与升级](windows-installer.md#许可与升级) |
+| Windows 11 x64 | 0.1.2 核对 HKCU 与 64 位 HKLM 的活动目录、版本和范围，兼容仅有 HKCU 记录的旧版。当前用户更新默认静默，全机更新使用交互提升。安装进程等待旧应用退出并再次核对活动目录。更新插件不代替用户接受新许可。详见[安装与升级](windows-installer.md#许可与升级) |
 | Ubuntu 24.04 x86_64 | 使用系统 `pkexec` 和有认证代理的图形会话。插件核对 deb 的包名、版本、架构，用系统 `apt-get` 安装，随后重新启动应用。安装进程日志写入应用数据目录的 `updates/last-install.log` |
 | macOS 开发预览 | 可写入的用户或系统 Applications 目录中的直接分发 .app，要求相同签名团队、应用标识、处理器架构和 IPC 模式 |
 
@@ -169,6 +173,6 @@ zip -qr my-notes-1.2.0-brownfield.app.zip my-notes-1.2.0-brownfield.app
 
 按前文方式签署清单。安装时先核对 Ed25519 签名和归档摘要，再核对新旧应用的元数据、Apple 代码签名、Team ID、Gatekeeper 及候选应用的 `--doctor`。同卷替换失败时尝试恢复旧目录。发现已有 `.previous` 备份则停止并保留现场。更新完成后由用户重新打开应用。此路径已测试归档、元数据和替换回滚，实际签名、公证及升级需在对应架构的 Mac 验证。
 
-开发版检测到 MSI、MSIX、RPM、Snap、Flatpak、AUR、AppImage、pkg 或普通目录包时返回 `disabled / managed_installation`，不启动轮询或自行安装。Ubuntu deb 保留通过系统包管理器执行的安装交接。前端也可以使用[桌面客户端](desktop-plugins.md)中的 `updater`。
+插件检测到 MSI、MSIX、RPM、Snap、Flatpak、AUR、AppImage、pkg 或普通目录包时返回 `disabled / managed_installation`，不启动轮询或自行安装。Ubuntu deb 保留通过系统包管理器执行的安装交接。前端也可以使用[桌面客户端](desktop-plugins.md)中的 `updater`。
 
 开发模式可预览检查与下载。安装交接需要实际安装的应用。UI 和插件权限的背景见 [IPC 与权限边界](ipc-security.md)。设计参考了静态签名端点和退出后安装流程。[Tauri Updater](https://v2.tauri.app/plugin/updater/) · [Electron autoUpdater](https://www.electronjs.org/docs/latest/api/auto-updater/) · [Ubuntu pkexec](https://manpages.ubuntu.com/manpages/noble/man1/pkexec.1.html)

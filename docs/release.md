@@ -1,12 +1,36 @@
 # 构建、安装与验收
 
-开发版新增格式及卸载范围见[Windows 与构建工具](developer-tools.md)、[Linux 与 macOS 分发](platform-distribution.md)。下文 Windows 安装向导与 WebView2 引导指 NSIS。
+其他打包格式及卸载范围见[Windows 与构建工具](developer-tools.md)、[Linux 与 macOS 分发](platform-distribution.md)。下文 Windows 安装向导与 WebView2 引导指 NSIS。
 
 开发者在目标平台用 uv 准备环境，先用实际桌面验证应用，再从同一环境构建。框架复制基础 CPython、标准库、已安装的 Python 包和原生扩展，连同应用代码、前端资源及插件元数据生成暂存目录。`manifest.json` 记录文件 SHA256、解释器版本、发行包清单、有效权限、IPC 模式与系统依赖。内容哈希用于核对构建产物。
 
+## 从 0.4.x 升级
+
+先将现有项目的修改和锁文件提交到自己的仓库。升级不需要重新生成模板。Vue 或 React 项目在前端根目录执行以下命令，原生 HTML 项目直接进入 `src-serpens/`。
+
+```sh
+npm install --save-exact @serpens-app/api@0.5.0
+npm install --save-dev --save-exact @serpens-app/cli@0.5.0
+cd src-serpens
+```
+
+在 `src-serpens/` 更新框架并同步编译工具。已经使用 updater 的项目还要执行注释中的插件升级命令。
+
+```sh
+uv add "serpens-desktop==0.5.0"
+uv add --dev "cython>=3.1,<4" "setuptools>=75"
+# uv add "serpens-updater>=0.1.2"
+uv sync --locked
+uv run --no-sync serpens doctor
+```
+
+需要应用内更新的项目在前端根目录更新已经使用的 `@serpens-app/plugin-updater` 或 `@serpens-app/plugin-desktop` 到 0.1.2。Python 插件负责 Windows 安装路径校验。升级前请保留原来的应用 ID 和安装范围，递增应用版本号，并先在测试机验证从旧安装到新版本的升级。
+
+0.5.0 默认编译应用后端，包括未设置 `[build.python]` 的老项目。想先沿用源码打包时，可在 `serpens.toml` 中设置 `[build.python]` 的 `mode = "source"`。两种模式都会过滤测试目录和开发依赖。遇到运行时缺少模块时先检查清单，再将必需的包从 dev 组移入运行依赖，或按[配置说明](configuration.md#打包与系统组件)保留所需的测试资源。
+
 ## 构建前准备
 
-**开发版** 默认用 Cython 编译应用后端。开发机需要 uv、与项目解释器匹配的 CPython 头文件和 C 编译器。Windows 安装 Visual Studio Build Tools 的“使用 C++ 的桌面开发”工作负载，包含 MSVC x64 与 Windows SDK。macOS 安装 Xcode Command Line Tools。Ubuntu 见下方命令。应用用户无需安装编译工具。
+**Serpens 0.5.0** 默认用 Cython 编译应用后端。开发机需要 uv、与项目解释器匹配的 CPython 头文件和 C 编译器。Windows 安装 Visual Studio Build Tools 的“使用 C++ 的桌面开发”工作负载，包含 MSVC x64 与 Windows SDK。macOS 安装 Xcode Command Line Tools。Ubuntu 见下方命令。应用用户无需安装编译工具。
 
 Windows 11 x64 构建安装包需要 NSIS 编译器。安装到默认位置或加入 `PATH`，也可用 `SERPENS_MAKENSIS` 指向 `makensis.exe`。Serpens 的 Python 分发包随附官方 x64 WebView2 Loader，构建时会把它复制到应用包。高级场景可用 `SERPENS_WEBVIEW2_LOADER` 指向其他兼容的 Loader。[随包分发的 SDK](../src/serpens/host/webview2_sdk/README.md)
 
@@ -23,7 +47,7 @@ uv venv --python /usr/bin/python3 --system-site-packages
 
 ## 应用代码打包模式
 
-本节适用于开发版。已发布的 0.4.2 仍按源码打包。开发调试始终使用项目源码。构建时 CLI 的 `--python-mode` 优先于 [serpens.toml 配置](configuration.md#打包与系统组件)，`--mode` 独立选择 IPC。
+0.5.0 引入原生编译，0.4.2 及更早版本按源码打包。开发调试始终使用项目源码。构建时 CLI 的 `--python-mode` 优先于 [serpens.toml 配置](configuration.md#打包与系统组件)，`--mode` 独立选择 IPC。
 
 | Python 模式 | 应用目录中的文件 | 适用场景 |
 | --- | --- | --- |
@@ -37,7 +61,7 @@ npm run serpens -- build --format bundle --python-mode cython --mode isolation
 uv run --no-sync serpens build --format bundle --python-mode source
 ```
 
-开发版的 Vue、React 和原生 HTML 模板在 `pyproject.toml` 的 dev 组声明 Cython 和 setuptools。在 `src-serpens/` 运行一次 `uv sync`，构建会使用项目环境中已同步的工具。默认打包会过滤仅用于开发的依赖。旧项目或执行过 `uv sync --no-dev` 的环境如果缺少兼容版本，构建会通过 uv 临时创建隔离环境，首次使用可能需要联网。已有项目可运行 `uv add --dev "cython>=3.1,<4" "setuptools>=75"` 并提交更新后的锁文件。
+0.5.0 的 Vue、React 和原生 HTML 模板在 `pyproject.toml` 的 dev 组声明 Cython 和 setuptools。在 `src-serpens/` 运行一次 `uv sync`，构建会使用项目环境中已同步的工具。默认打包会过滤仅用于开发的依赖。旧项目或执行过 `uv sync --no-dev` 的环境如果缺少兼容版本，构建会通过 uv 临时创建隔离环境，首次使用可能需要联网。已有项目可运行 `uv add --dev "cython>=3.1,<4" "setuptools>=75"` 并提交更新后的锁文件。
 
 每个应用 `.py` 的相对路径应能映射到合法的模块名，包的 `__init__.py` 也会编译。额外的脚本、`.pyw`、`.pyx` 等非普通模块应通过 `build.exclude` 排除或使用源码模式。编译报错会中止构建，不会降级为源码。Windows 的 NSIS 安装包和 macOS 应用在两种模式下都要编译启动程序。Windows 和 Ubuntu 仅制作 `source` 目录包可以跳过 C 工具链。
 
@@ -73,7 +97,7 @@ uv run --no-sync serpens build --format bundle --compiler /usr/bin/gcc
 
 ## 用本地产物验证安装入口
 
-本节以 0.4.0 为例。本地创建项目时四份核心产物需要同版。公共注册表的使用方法见 [Quickstart](quickstart.md)。
+本节以 0.5.0 为例。本地创建项目时四份核心产物需要同版。公共注册表的使用方法见 [Quickstart](quickstart.md)。
 
 从 Serpens 源码仓库根目录构建框架 wheel、三个 npm tarball 和测试用 notes 插件 wheel。
 
@@ -90,7 +114,7 @@ npm pack ./packages/create-serpens --ignore-scripts --pack-destination .artifact
 在源码仓库外的测试目录中创建应用。把下列命令中的绝对路径替换成刚生成的文件。通过本地脚手架 tarball 执行创建命令，同时为生成项目指定同批次的 CLI、API tarball 和 Python wheel。Ubuntu 用户在 `src-serpens/` 首次同步前执行 `uv venv --python /usr/bin/python3 --system-site-packages`。将 `vue` 改为 `react` 可验证另一种官方 Vite 模板。
 
 ```bash
-npm exec --yes --package="/path/to/create-serpens-0.4.0.tgz" -- create-serpens my-app --template vue --npm-cli "/path/to/serpens-app-cli-0.4.0.tgz" --npm-api "/path/to/serpens-app-api-0.4.0.tgz" --framework-wheel "/path/to/serpens_desktop-0.4.0-py3-none-any.whl"
+npm exec --yes --package="/path/to/create-serpens-0.5.0.tgz" -- create-serpens my-app --template vue --npm-cli "/path/to/serpens-app-cli-0.5.0.tgz" --npm-api "/path/to/serpens-app-api-0.5.0.tgz" --framework-wheel "/path/to/serpens_desktop-0.5.0-py3-none-any.whl"
 cd my-app
 npm install
 cd src-serpens
@@ -121,7 +145,7 @@ uv run --locked python -m serpens build --project examples/notes --mode brownfie
 | 格式 | 如何构建和运行 |
 | --- | --- |
 | bundle | 生成可搬移目录，默认在 `.artifacts/dist/`。Windows 用包内 `runtime/python.exe -I -B launch.py --doctor` 查看诊断 |
-| installer | 在 Windows 将 `--format` 设为 `installer`。默认当前用户安装，向导提供目录、快捷方式和安装后启动选项。开发版可配置[语言、许可确认与安装范围](windows-installer.md)。用相同应用 ID 和递增的三段版本构建升级包 |
+| installer | 在 Windows 将 `--format` 设为 `installer`。默认当前用户安装，向导提供目录、快捷方式和安装后启动选项。可配置[语言、许可确认与安装范围](windows-installer.md)。用相同应用 ID 和递增的三段版本构建升级包 |
 | deb | 在 Ubuntu 将 `--format` 设为 `deb`。用 `sudo apt install ./文件名.deb` 安装。桌面入口或 `/usr/bin/<app.id>` 启动 `/opt/<app.id>` 下的私有解释器 |
 
 Windows 首次安装默认创建开始菜单快捷方式，桌面快捷方式可按需选择。普通权限启动的交互安装默认勾选完成后启动应用。修复或升级会记住快捷方式选择。静默安装跳过向导和完成页，应用内更新沿用更新流程重启应用。

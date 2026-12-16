@@ -4,7 +4,7 @@
 
 Serpens 提供 Vue、React 和静态 HTML 模板。脚手架生成项目文件和 `src-serpens/pyproject.toml`。开发者在 `src-serpens/` 显式执行 `uv sync`，生成 `uv.lock` 和 `.venv`。开发、诊断与构建使用该环境。
 
-仓库开发版的三个模板均已配置 `[build.python]` 下的 `mode = "cython"`，`uv sync` 会同时安装 dev 组中的 Cython 和 setuptools。系统 C 编译器由开发机提供。运行 `uv run --no-sync serpens doctor` 查看探测结果，必要时用 `--compiler` 或 `SERPENS_CC` [指定编译器位置](release.md#检查和选择编译器)。本地开发版请使用[同批次构建的 wheel 和 npm 包](release.md#用本地产物验证安装入口)创建应用。
+0.5.0 的三个模板均已配置 `[build.python]` 下的 `mode = "cython"`，`uv sync` 会同时安装 dev 组中的 Cython 和 setuptools。系统 C 编译器由开发机提供。运行 `uv run --no-sync serpens doctor` 查看探测结果，必要时用 `--compiler` 或 `SERPENS_CC` [指定编译器位置](release.md#检查和选择编译器)。本地开发版请使用[同批次构建的 wheel 和 npm 包](release.md#用本地产物验证安装入口)创建应用。
 
 从 npm 或 PyPI 安装成品后，可按 Quickstart 创建项目、编辑前后端并构建桌面安装包。[使用分发版开发应用](quickstart.md)
 
@@ -25,7 +25,7 @@ const cancel = await once<{ collection: string }>(
 
 ## macOS 实验宿主
 
-使用 0.4.0 的[本地 wheel 和 npm 包](release.md#用本地产物验证安装入口)，在图形桌面会话中开发。用 `uv sync --python 3.12` 安装 PyObjC 与 WebKit 绑定。已有应用还需检查插件声明和授权平台列表中的 `macos`。开发入口使用 AppKit 和系统 WKWebView。应用包、DMG、签名与公证的要求见[平台分发](platform-distribution.md)。
+使用 0.5.0 的[本地 wheel 和 npm 包](release.md#用本地产物验证安装入口)，在图形桌面会话中开发。用 `uv sync --python 3.12` 安装 PyObjC 与 WebKit 绑定。已有应用还需检查插件声明和授权平台列表中的 `macos`。开发入口使用 AppKit 和系统 WKWebView。应用包、DMG、签名与公证的要求见[平台分发](platform-distribution.md)。
 
 在框架源码目录可用以下命令复现[原生回归](../tests/macos/test_host.py)。
 
@@ -74,8 +74,8 @@ npx serpens dev
 Python 发行包名为 `serpens-desktop`，代码仍通过 `import serpens` 导入框架。使用公开发行版时用 `python -m pip install serpens-desktop` 安装。使用本地 wheel 时，在有 pip 的 Python 环境中执行下列命令，并替换 wheel 路径。用于执行脚手架的环境与生成应用的 uv 项目环境各自独立。
 
 ```text
-python -m pip install "/path/to/serpens_desktop-0.4.0-py3-none-any.whl"
-serpens init my-app --template vanilla --framework-wheel "/path/to/serpens_desktop-0.4.0-py3-none-any.whl"
+python -m pip install "/path/to/serpens_desktop-0.5.0-py3-none-any.whl"
+serpens init my-app --template vanilla --framework-wheel "/path/to/serpens_desktop-0.5.0-py3-none-any.whl"
 cd my-app/src-serpens
 uv sync
 uv run --no-sync python -m serpens dev

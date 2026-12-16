@@ -6,15 +6,15 @@
 
 ## 1. 准备开发环境
 
-安装 [uv](https://docs.astral.sh/uv/getting-started/installation/)、Python 3.11 或更高版本，以及 Node.js 24 和 npm。原生 HTML 模板可以省略 Node.js 和 npm。
+本教程面向 Serpens 0.5.0。安装 [uv](https://docs.astral.sh/uv/getting-started/installation/)、Python 3.11 或更高版本，以及 Node.js 24 和 npm。原生 HTML 模板可以省略 Node.js 和 npm。开发调试阶段可以先不装 C 编译器。
 
-- **Windows 11 x64**　Python 包已包含 WebView2 Loader。首次运行时，Serpens 会检测 WebView2 Runtime，缺少时联网安装。
+- **Windows 11 x64**　Python 包已包含 WebView2 Loader。首次运行时，Serpens 会检测 WebView2 Runtime，缺少时联网安装。准备默认原生构建时，请在 Visual Studio Installer 中安装“使用 C++ 的桌面开发”，勾选 MSVC x64 和 Windows SDK。
 - **Ubuntu 24.04 x86_64**　Wayland 和 X11 都需要下列系统包。后续用系统 Python 3.12 创建环境，以便加载 GI 绑定。
 - **macOS**　桌面支持仍处于实验阶段，环境要求见 [macOS 实验宿主](development.md#macos-实验宿主)。
 
 ```bash
 # 仅 Ubuntu
-sudo apt-get install python3-gi gir1.2-gtk-4.0 gir1.2-webkit-6.0
+sudo apt-get install python3-gi gir1.2-gtk-4.0 gir1.2-webkit-6.0 build-essential python3-dev
 ```
 
 ## 2. 创建项目并启动模板
@@ -174,15 +174,16 @@ npm run serpens -- dev --mode isolation
 
 ## 7. 打包并运行
 
-关闭开发窗口，在项目根目录运行以下命令。先生成包含 Python 运行时和项目依赖的目录包，无需安装额外的安装器编译工具。
+关闭开发窗口，在项目根目录检查 `compiler.available` 是否为 `true`。模板已通过 `uv sync` 安装 Cython 和 setuptools。默认构建会编译应用后端，目录包包含 Python 运行时和运行依赖，无需 NSIS。
 
 ```bash
+npm run serpens doctor
 npm run serpens -- build --format bundle
 ```
 
 上一步的 `--mode isolation` 只对那次启动生效。默认构建会生成 `.artifacts/dist/text-counter-0.1.0-brownfield/`。若想打包 Isolation 版，在构建命令末尾也加上 `--mode isolation`。
 
-如果使用仓库开发版，模板会随 `uv sync` 安装 Cython 和 setuptools，默认编译应用后端。运行 `npm run serpens doctor` 检查本机 C 编译器，必要时用 `--compiler` [指定位置](release.md#检查和选择编译器)。暂时没有编译器时，Windows 或 Ubuntu 可用 `npm run serpens -- build --format bundle --python-mode source` 保留源码进行验证。已发布的 0.4.2 请直接使用上面的命令。
+如果自动探测失败，可用 `--compiler` [指定位置](release.md#检查和选择编译器)。暂时没有编译器时，Windows 或 Ubuntu 可用 `npm run serpens -- build --format bundle --python-mode source` 保留源码进行验证。两种模式都可以在产物的 `manifest.json` 中检查 `python_build.mode`。
 
 进入终端打印的产物目录，用包内的 Python 启动应用。点击 **统计**，确认结果与开发时一致。
 
@@ -243,6 +244,7 @@ document.querySelector('button').addEventListener('click', async () => {
 ```bash
 uv run --no-sync serpens dev
 uv run --no-sync serpens dev --mode isolation
+uv run --no-sync serpens doctor
 uv run --no-sync serpens build --format bundle
 ```
 
@@ -250,6 +252,9 @@ uv run --no-sync serpens build --format bundle
 
 | 现象 | 检查方法 |
 | --- | --- |
+| 新参数不识别或旧版提示 `Invalid build setting` | 先按[升级指南](release.md#从-04x-升级)同步项目里的 Python 框架和 npm 包 |
+| Windows 找不到 `cl.exe` 或 `rc.exe` | 在 Visual Studio Installer 补装 MSVC x64 和 Windows SDK，重新打开终端运行 `npm run serpens doctor` |
+| Vue 构建提示 TypeScript 未导出 `./lib/tsc` | Vue 模板使用与 `vue-tsc` 兼容的 TypeScript 6。若已升级到 7，可运行 `npm install -D typescript@~6.0.3` 后重新构建 |
 | CLI 提示缺少 `.venv` 或 `uv.lock` | 进入 `src-serpens/` 执行 `uv sync`，Vue 和 React 项目再回到根目录启动 |
 | 点击按钮显示 `SERPENS_UNAVAILABLE` | `npm run dev` 只启动浏览器预览。用 `npm run serpens dev` 打开桌面窗口 |
 | 显示 `PERMISSION_DENIED` | 对照第 4 步核对窗口、权限和作用域，确认保存了 TOML 并重启桌面应用 |

@@ -76,7 +76,9 @@ Current-user uninstallers clean framework caches and preserve personal data. For
 
 ## Build an application
 
-Run `npm run serpens build` from a Vue or React project root. For the HTML starter, run `uv run --no-sync serpens build` from `src-serpens/`. Use NSIS on Windows and `dpkg-deb` on Ubuntu. The Windows wizard lets users choose desktop and Start menu shortcuts and launch the app after setup. [Build and installation guide](docs/release.md)
+Run `npm run serpens doctor` to check compiler discovery, then `npm run serpens build` from a Vue or React project root. For the HTML starter, run `uv run --no-sync serpens build` from `src-serpens/`. Windows installers need MSVC x64, the Windows SDK and NSIS. Ubuntu deb builds need `build-essential`, `python3-dev` and `dpkg-deb`.
+
+Cython compiles application modules by default. On Windows and Ubuntu, `npm run serpens -- build --format bundle --python-mode source` creates a directory bundle with Python sources without a C compiler. [Build and installation guide](docs/release.md) · [Upgrade from 0.4.x](docs/release.md#从-04x-升级)
 
 Use the local artifact workflow to test a development build of the framework. [Build wheels and npm archives](docs/release.md#用本地产物验证安装入口)
 
@@ -101,11 +103,16 @@ Use the local artifact workflow to test a development build of the framework. [B
 
 Releases appear newest first. Dates use Beijing time (UTC+8). Plugins have their own release versions.
 
-### Unreleased
+### 0.5.0 · 2026-12-17
 
 - All three starters install Cython and setuptools through `uv sync`. Run `serpens doctor` to check compiler detection. Use `--compiler` or `SERPENS_CC` to select a local toolchain.
 - Builds compile application modules with Cython by default. Use `--python-mode source` to keep Python sources. The builder filters tests and development dependencies and reports file counts and sizes in the [manifest](docs/release.md#应用代码打包模式).
-- The [Windows installer](docs/windows-installer.md#安装目录与升级) adds a top-level application executable and versioned runtime directories. Apps with in-app updates need the matching Python updater plugin.
+- The [Windows installer](docs/windows-installer.md#安装目录与升级) adds a top-level application executable and versioned runtime directories. Upgrade the Python updater to 0.1.2 before packaging apps with in-app updates.
+- Updated Vue, Vite, build plugins and type definitions. The React starter and frontend packages use TypeScript 7. The Vue starter stays on TypeScript 6 for compatibility with `vue-tsc`.
+
+### Updater 0.1.2 · 2026-12-17
+
+- The Python plugin supports both legacy and versioned Windows directories. The `@serpens-app/plugin-updater` and `@serpens-app/plugin-desktop` packages export `UpdateEvent` with a typed `channel` field.
 
 ### 0.4.2 · 2026-12-17
 

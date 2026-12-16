@@ -69,7 +69,9 @@ Serpens 0.4.0 增加了自绘标题栏、按动作授权的窗口控制和[自�
 
 ## 构建应用
 
-从 npm 项目根目录运行 `npm run serpens build`。CLI 构建前端并用已同步的 `src-serpens/.venv` 打包。纯 Python 项目从 `src-serpens/` 运行 `uv run --no-sync python -m serpens build`。Windows 构建需要 NSIS，Ubuntu 构建需要 `dpkg-deb`。[构建与发行](docs/release.md)
+在前端根目录运行 `npm run serpens doctor` 检查 C 编译器，再运行 `npm run serpens build`。纯 Python 项目从 `src-serpens/` 运行 `uv run --no-sync serpens build`。Windows 安装包需要 MSVC x64、Windows SDK 和 NSIS，Ubuntu deb 需要 `build-essential`、`python3-dev` 和 `dpkg-deb`。
+
+默认用 Cython 编译应用模块。Windows 和 Ubuntu 暂无编译器时可运行 `npm run serpens -- build --format bundle --python-mode source` 生成含源码的目录包。[构建与发行](docs/release.md) · [从 0.4.x 升级](docs/release.md#从-04x-升级)
 
 ## 文档
 
@@ -97,11 +99,16 @@ Serpens 0.4.0 增加了自绘标题栏、按动作授权的窗口控制和[自�
 
 按版本从新到旧排列，日期采用北京时间。插件独立发布，版本号可能与框架不同。
 
-### 开发中
+### 0.5.0 · 2026-12-17
 
 - 三种模板通过 `uv sync` 准备 Cython 和 setuptools。`serpens doctor` 显示编译器探测结果，支持用 `--compiler` 或 `SERPENS_CC` [指定编译器](docs/release.md#检查和选择编译器)。
 - 构建默认用 Cython 将应用 Python 模块编译为原生扩展，可用 `--python-mode source` 保留源码。新增测试文件和开发依赖过滤及按目录统计的[构建清单](docs/release.md#应用代码打包模式)。
-- [Windows 安装器](docs/windows-installer.md#安装目录与升级)在根目录提供应用 EXE，按版本管理运行文件。使用应用内更新时需同步更新 Python 端 updater。
+- [Windows 安装器](docs/windows-installer.md#安装目录与升级)在根目录提供应用 EXE，按版本管理运行文件。启用应用内更新时请先升级 Python 插件到 0.1.2。
+- 更新 Vue、Vite、前端构建插件和类型定义。React 模板及前端包使用 TypeScript 7，Vue 模板保留兼容 `vue-tsc` 的 TypeScript 6。
+
+### 更新插件 0.1.2 · 2026-12-17
+
+- Python 插件兼容旧版和 0.5.0 的 Windows 安装目录。npm 包 `@serpens-app/plugin-updater` 与 `@serpens-app/plugin-desktop` 导出 `UpdateEvent`，订阅回调可直接读取 `channel`。
 
 ### 0.4.2 · 2026-12-17
 
