@@ -1,6 +1,7 @@
 [project]
 name = "serpens-updater"
-version = "0.1.1"
+readme = "README.md"
+version = "0.1.2"
 requires-python = ">=3.11"
 description = "Signed application updates for Serpens desktop applications"
 dependencies = ["serpens-desktop>=0.4.0", "cryptography>=45"]

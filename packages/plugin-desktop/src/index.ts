@@ -158,10 +158,14 @@ export interface UpdateResult {
   downloadedBytes?: number
   totalBytes?: number
 }
+/** Change events include the subscribed channel alongside the update status. */
+export interface UpdateEvent extends UpdateResult {
+  channel: string
+}
 export const updater = {
   status: (channel:string) => invoke<UpdateResult>("updater.status", {channel}),
   check: (channel:string, options?:InvokeOptions) => invoke<UpdateResult>("updater.check", {channel}, options),
   download: (channel:string, options?:InvokeOptions) => invoke<UpdateResult>("updater.download", {channel}, options),
   install: (channel:string, version:string) => invoke<UpdateResult>("updater.install", {channel,version}),
-  onChange: (channel:string, handler:EventHandler<UpdateResult>) => listen("updater.changed", {channel}, handler),
+  onChange: (channel:string, handler:EventHandler<UpdateEvent>) => listen("updater.changed", {channel}, handler),
 }

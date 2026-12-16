@@ -1,6 +1,6 @@
 {
   "name": "@serpens-app/plugin-desktop",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Typed clients for opt-in Serpens desktop plugins",
   "type": "module",
   "sideEffects": false,
@@ -8,7 +8,7 @@
   "exports": { ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" } },
   "types": "./dist/index.d.ts",
   "peerDependencies": { "@serpens-app/api": ">=0.4.0" },
-  "devDependencies": { "@serpens-app/api": "file:../api", "typescript": "6.0.3" },
+  "devDependencies": { "@serpens-app/api": "file:../api", "typescript": "7.0.2" },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "prepack": "npm run build",
