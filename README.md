@@ -19,7 +19,9 @@ Serpens 在系统 WebView 中渲染界面，由 Python 管理原生窗口、IPC�
 
 ## 快速开始
 
-按 Quickstart 准备 uv 和平台依赖，再用下列命令安装已发布的脚手架并启动 Vue 应用。Windows 由 Serpens 自动准备 WebView2。将 `vue` 改为 `react` 可使用 React，也可通过 PyPI 安装后创建纯 HTML 应用。[分发版 Quickstart](docs/quickstart.md)
+[跟着 Quickstart 做一个文本统计器](docs/quickstart.md)。从分发版模板开始，添加 Python 命令，给主窗口授权，在界面上查看统计结果，最后打包应用。
+
+准备好 uv、Node.js 24 和平台依赖后，运行以下命令启动 Vue 模板。将 `vue` 改为 `react` 可使用 React。也可以从 PyPI 创建[原生 HTML 应用](docs/quickstart.md#原生-html-模板)。
 
 Ubuntu 用户在 `src-serpens/` 首次执行 `uv sync` 前，先运行 `uv venv --python /usr/bin/python3 --system-site-packages`。
 
@@ -95,11 +97,13 @@ Serpens 0.4.0 增加了自绘标题栏、按动作授权的窗口控制和[自�
 
 按版本从新到旧排列，日期采用北京时间。插件独立发布，版本号可能与框架不同。
 
-### 框架 · 未发布
+### 0.4.2 · 2026-12-17
 
 - **Windows 任务栏**　修复[可调整大小的无边框窗口](docs/windows-and-tray.md#windows-显示与缩放)最大化时遮住任务栏、屏幕底部出现白条的问题。普通最大化将整个窗口限制在当前显示器的工作区，显式全屏仍可覆盖整个显示器。
+- **入门教程**　[Quickstart](docs/quickstart.md) 现在提供 Vue、React 和原生 HTML 的完整文本统计示例，涵盖权限拒绝测试和目录打包。
+- **升级**　在已有应用的 `src-serpens/` 中运行 `uv add "serpens-desktop==0.4.2"` 并重新构建。任务栏修复位于 Python 宿主。
 
-### 更新插件 0.1.1 · 未发布
+### 更新插件 0.1.1 · 2026-12-16
 
 - [自动更新](docs/updater.md)支持限次重试和同一应用会话内的断点续传。检查和下载分别使用总时限，安装前仍会核对完整文件。
 - 状态和事件提供字节进度、校验阶段、故障原因、HTTP 状态及重试提示。TypeScript 的 `updater.check` 支持超时和取消。已有应用自行重试时可设 `max_retries = 0`。

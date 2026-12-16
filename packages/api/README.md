@@ -40,7 +40,7 @@ The event example requires a registered topic and matching grant. Directory quer
 
 ## Window and tray controls
 
-Use `@serpens-app/api/app`, `@serpens-app/api/window` and `@serpens-app/api/tray` with the matching Python framework. The Windows tray visibility and frameless resize fixes in 0.4.1 require updating `serpens-desktop` and rebuilding the application.
+Use `@serpens-app/api/app`, `@serpens-app/api/window` and `@serpens-app/api/tray` with the matching Python framework. To keep the Windows taskbar visible when maximizing a resizable frameless window, update `serpens-desktop` to 0.4.2 and rebuild the application.
 
 ```ts
 import { getCurrentWindow } from "@serpens-app/api/window";

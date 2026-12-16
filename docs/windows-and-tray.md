@@ -2,7 +2,7 @@
 
 开发版支持[动态菜单和托盘、窗口创建及受控关闭](desktop-api.md)，可与以下原生菜单或自绘面板组合。
 
-Serpens 0.4.1 修复了 Windows 托盘弹窗显示空白和无边框窗口启用缩放后出现亮条的问题。已有项目请在 `src-serpens/` 中运行 `uv add "serpens-desktop==0.4.1"`，再重新构建应用。若使用本地 wheel，请先检查 `[tool.uv.sources]` 是否仍指向旧包。源码验证见[本地产物指南](release.md#用本地产物验证安装入口)。
+Serpens 0.4.2 修复了无边框窗口最大化时遮挡任务栏的问题，也包含 0.4.1 的托盘弹窗和缩放边框修复。已有项目请在 `src-serpens/` 中运行 `uv add "serpens-desktop==0.4.2"`，再重新构建应用。若使用本地 wheel，请先检查 `[tool.uv.sources]` 是否仍指向旧包。源码验证见[本地产物指南](release.md#用本地产物验证安装入口)。
 
 ## 选择交互方式
 
@@ -106,7 +106,7 @@ Python 后端可在声明 `with_context=True` 的命令内使用 `context.window
 
 使用 `decorations = false` 和 `setResizable(true)` 时，需要为该窗口授予 `serpens:window-manage` 的 `set-resizable`。普通窗口的客户区延伸到窗口边缘，系统按显示器 DPI 确定缩放区域。请将可点击控件放在缩放区域内侧。
 
-0.4.1 只限制了最大化时的客户区，原生窗口外框仍可能遮住任务栏并显示白条。开发版已修复此问题。`maximize()` 和 `toggleMaximize()` 会按当前显示器的工作区定位和缩放整个无边框窗口，并保留应用设置的尺寸约束。还原后可以继续拖动四边和四角。需要覆盖整个显示器时使用 `setFullscreen(true)`。修复位于 Python 宿主，已有应用需使用修复后的框架重新构建。
+从 0.4.2 起，`maximize()` 和 `toggleMaximize()` 会按当前显示器的工作区定位和缩放整个无边框窗口，并保留应用设置的尺寸约束。还原后可以继续拖动四边和四角。需要覆盖整个显示器时使用 `setFullscreen(true)`。
 
 ## 验收
 

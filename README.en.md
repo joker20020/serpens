@@ -16,7 +16,9 @@ A Python desktop framework for Windows and Ubuntu with native WebViews, Vue and 
 
 ## Quick start
 
-Install uv and Python 3.11 or later. Vue and React projects also need Node.js 24 and npm. Windows uses the installed Evergreen WebView2 Runtime or installs it automatically when needed. Ubuntu uses system Python with GI bindings. [Platform setup](docs/quickstart.md)
+[Build a text counter from a starter project](docs/quickstart.md) (Chinese). The tutorial walks through adding a Python command, granting the main window access, displaying the result and packaging the app.
+
+Install uv and Python 3.11 or later. Vue and React projects also need Node.js 24 and npm. Windows uses the installed Evergreen WebView2 Runtime or installs it automatically when needed. Ubuntu uses system Python with GI bindings.
 
 Create a Vue project from the npm distribution. Use `react` for the React starter. The generator writes the project files, and `uv sync` creates the Python environment.
 
@@ -99,11 +101,13 @@ Use the local artifact workflow to test a development build of the framework. [B
 
 Releases appear newest first. Dates use Beijing time (UTC+8). Plugins have their own release versions.
 
-### Framework · Unreleased
+### 0.4.2 · 2026-12-17
 
 - **Windows taskbar** — Fixed a white strip that covered the taskbar when maximizing a [resizable frameless window](docs/windows-and-tray.md#windows-显示与缩放). The entire window now fits the current monitor’s work area. Explicit fullscreen still uses the entire monitor.
+- **Getting started** — The [Quickstart](docs/quickstart.md) includes a working text counter for Vue, React and plain HTML, a permission denial check and a directory build.
+- **Upgrade** — Run `uv add "serpens-desktop==0.4.2"` in the app’s `src-serpens/` directory and rebuild. The taskbar fix is in the Python host.
 
-### Updater 0.1.1 · Unreleased
+### Updater 0.1.1 · 2026-12-16
 
 - The [updater](docs/updater.md) retries transient failures and resumes interrupted downloads within the same app session. Checks and downloads each have a total time budget. The installer is verified again before launch.
 - Status snapshots and events include byte counts, verification stages, failure reasons, HTTP status and retry guidance. TypeScript callers can pass a timeout and an abort signal to `updater.check`. Apps with their own retry logic can set `max_retries = 0`.
