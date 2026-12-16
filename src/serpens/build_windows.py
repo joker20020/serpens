@@ -409,7 +409,7 @@ SectionEnd
 
 def build_installer(bundle: Path, output: Path, package_id: str, version: str, *,
                     title: str | None = None, icon: Path | None = None,
-                    settings: BuildSettings = BuildSettings(), notifications=False) -> Path:
+                    settings: BuildSettings = BuildSettings(), notifications=False, toolchain=None) -> Path:
     if not re.fullmatch(r"[a-z][a-z0-9-]+", package_id) or not re.fullmatch(r"\d+\.\d+\.\d+", version):
         raise ValueError("Invalid installer name or version")
     if package_id == "uninstall" or re.fullmatch(r"con|prn|aux|nul|com[1-9]|lpt[1-9]", package_id):
@@ -433,7 +433,7 @@ def build_installer(bundle: Path, output: Path, package_id: str, version: str, *
         licenses = pages.prepare_licenses(bundle / "app", settings, version, temporary)
         from serpens.distribution.launcher import build_launcher
         payload = rf"versions\{version}-{token}"
-        build_launcher(temporary, payload, bundle / "app" / icon if icon else None)
+        build_launcher(temporary, payload, bundle / "app" / icon if icon else None, toolchain)
         script.write_text(_script(bundle, target, package_id, version, payload, title=title, icon=icon,
                                   settings=settings, licenses=licenses, notifications=notifications),
                           encoding="utf-8-sig")

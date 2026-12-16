@@ -69,6 +69,7 @@ def test_cython_is_default_and_never_falls_back(tmp_path, monkeypatch):
         raise subprocess.CalledProcessError(1, command)
 
     monkeypatch.setattr(native.subprocess, "run", fail)
+    monkeypatch.setattr(native, "resolve_compiler", lambda: SimpleNamespace(executable="cc", environment={}))
     with pytest.raises(ValueError, match="Cython build failed"):
         stage_project(config, tmp_path / "stage", None)
     assert (config.root / "backend/commands.py").is_file()

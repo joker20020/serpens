@@ -261,6 +261,7 @@ def main() -> int:
     parser.add_argument("--project", type=Path, default=Path.cwd())
     parser.add_argument("--mode", choices=("brownfield", "isolation"))
     parser.add_argument("--python-mode", choices=("cython", "source"), help="Override build.python.mode")
+    parser.add_argument("--compiler", help="Visual Studio directory, x64 cl.exe or Unix C compiler (SERPENS_CC)")
     parser.add_argument("--format", choices=("bundle", "installer", "deb", "app", "dmg", "pkg", "mas", "appimage",
                                                   "rpm", "flatpak", "snap", "aur", "msi", "msix"))
     parser.add_argument("--output", type=Path)
@@ -270,6 +271,8 @@ def main() -> int:
     args = parser.parse_args()
     if args.python_mode and args.action != "build":
         parser.error("--python-mode requires build")
+    if args.compiler is not None and (not args.compiler.strip() or args.action == "dev"):
+        parser.error("--compiler requires a path and build or doctor")
     if (args.devtools or args.dev_profile) and args.action != "dev":
         parser.error("--devtools requires dev")
     if args.verify and args.action != "dev":
@@ -291,9 +294,15 @@ def main() -> int:
         loader = _loader()
         if args.action == "doctor":
             from serpens.bundle import check_site
+            from serpens.tooling.compiler import resolve_compiler
             import sysconfig
 
             report = _diagnose(config, plan, loader)
+            try:
+                compiler = resolve_compiler(args.compiler)
+                report["compiler"] = {"available": True, "path": str(compiler.executable)}
+            except ValueError as error:
+                report["compiler"] = {"available": False, "error": str(error)}
             try:
                 check_site(Path(sysconfig.get_path("purelib")))
             except ValueError as error:
@@ -305,7 +314,7 @@ def main() -> int:
             from serpens.bundle import build
 
             format = args.format or {"windows": "installer", "macos": "app", "linux": "deb"}[target]
-            print(build(config, plan, args.output or Path(config.build.output_dir), format, loader))
+            print(build(config, plan, args.output or Path(config.build.output_dir), format, loader, args.compiler))
         else:
             if target == "windows":
                 from serpens.host.webview2_runtime import ensure_runtime

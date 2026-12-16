@@ -73,7 +73,7 @@ def _resources(config, resources):
             (folder / "License.txt").write_bytes(license.read(config.root, path)[0])
 
 
-def _native_runtime(config, site, bundle, contents):
+def _native_runtime(config, site, bundle, contents, compiler):
     version = f"{sys.version_info.major}.{sys.version_info.minor}"
     lib = Path(sysconfig.get_config_var("LIBDIR")) / f"libpython{version}.dylib"
     if not lib.is_file() or sysconfig.get_config_var("PYTHONFRAMEWORK"):
@@ -87,14 +87,14 @@ def _native_runtime(config, site, bundle, contents):
     stage_stdlib(config, Path(sysconfig.get_path("stdlib")), library)
     target_site = library / "site-packages"
     stage_site(config, site, target_site)
-    python_build = stage_project(config, bundle / "app", contents.parents[2])
+    python_build = stage_project(config, bundle / "app", contents.parents[2], compiler)
     (bundle / "launch.py").write_text(_launcher, encoding="utf-8")
     for shared in lib.parent.glob("*.dylib"):
         shutil.copy2(shared.resolve(), runtime / "lib" / shared.name)
     packaged = runtime / "lib" / lib.name
     _run("install_name_tool", "-id", "@rpath/" + lib.name, packaged)
     rpath = "@executable_path/../Resources/serpens/runtime/lib"
-    _run("xcrun", "clang", "-I", sysconfig.get_path("include"), Path(__file__).with_name("mac_launcher.c"),
+    _run(compiler.executable, "-I", sysconfig.get_path("include"), Path(__file__).with_name("mac_launcher.c"),
          packaged, "-Wl,-rpath," + rpath, "-o", contents / "MacOS" / config.package_id)
     # Keep subprocesses and worker interpreters independent of the build machine.
     libraries = subprocess.check_output(["otool", "-L", python], text=True)
@@ -183,7 +183,7 @@ def _notarize(path, profile, work):
     _run("xcrun", "stapler", "validate", path)
 
 
-def build_macos(config, plan, output, format):
+def build_macos(config, plan, output, format, compiler):
     if format not in ("app", "pkg", "dmg", "mas"):
         raise ValueError("macOS supports app, dmg, pkg and mas")
     site = Path(sysconfig.get_path("purelib")).resolve()
@@ -214,7 +214,7 @@ def build_macos(config, plan, output, format):
         _resources(config, resources)
         (contents / "Info.plist").write_bytes(plistlib.dumps(info))
         rights, child = _store_files(config, contents, work) if store else (None, None)
-        site, python_build = _native_runtime(config, site, bundle, contents)
+        site, python_build = _native_runtime(config, site, bundle, contents, compiler)
         for path in sorted(bundle.rglob("*")):
             if path.is_file() and (path.suffix in (".dylib", ".so") or path == bundle / "runtime/bin/python3"):
                 _sign(path, identity, child if path == bundle / "runtime/bin/python3" else None)

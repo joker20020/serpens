@@ -72,7 +72,7 @@ def copy_project(source, target, *, omit=None, patterns=(), mode=None):
     _copy(source, target, exclude=_local, omit=omit, skip=skip)
 
 
-def stage_project(config, app, omit):
+def stage_project(config, app, omit, compiler=None):
     from serpens.config import ProjectConfig
     from serpens.tooling.build import validate_payload
     from serpens.worker import WorkerEntry
@@ -86,7 +86,7 @@ def stage_project(config, app, omit):
         if (config.root / path).is_file() and not (app / path).is_file():
             raise ValueError(f"Required file excluded from staged application: {path}")
     mode = config.build.python.mode
-    compiled = compile_app(app) if mode == "cython" else 0
+    compiled = compile_app(app, compiler) if mode == "cython" else 0
     validate_payload(config, app)
     staged = ProjectConfig.load(app, mode=config.mode)
     for target in (staged.entry, staged.verify):
@@ -199,7 +199,7 @@ def stage_site(config, site, target_site):
         marker.unlink()  # Install origins may contain build-machine paths.
 
 
-def stage(config, plan, bundle, *, loader=None, omit=None, format="bundle"):
+def stage(config, plan, bundle, *, loader=None, omit=None, format="bundle", compiler=None):
     system = "windows" if sys.platform == "win32" else "linux"
     if platform.machine().lower() not in ("amd64", "x86_64"):
         raise ValueError("Serpens first release targets x86-64")
@@ -208,7 +208,7 @@ def stage(config, plan, bundle, *, loader=None, omit=None, format="bundle"):
         raise ValueError("Start the build from the project's uv virtual environment")
     check_site(site)
     bundle.mkdir()
-    python_build = stage_project(config, bundle / "app", omit)
+    python_build = stage_project(config, bundle / "app", omit, compiler)
     site = _runtime(bundle / "runtime", site, system, config)
     if system == "windows":
         (bundle / "tools").mkdir()
@@ -233,11 +233,16 @@ def stage(config, plan, bundle, *, loader=None, omit=None, format="bundle"):
     })
 
 
-def build(config, plan, output, format, loader):
+def build(config, plan, output, format, loader, compiler=None):
     from serpens.tooling.build import hook, validate_payload
+    from serpens.tooling.compiler import resolve_compiler
+    native = config.build.python.mode == "cython" or format == "installer" or sys.platform == "darwin"
+    toolchain = resolve_compiler(compiler) if native else None
+    if toolchain:
+        print(f"C compiler: {toolchain.executable}", file=sys.stderr)
     hook(config, "before_build", format, output.resolve())
     validate_payload(config)
-    artifact = _build(config, plan, output, format, loader)
+    artifact = _build(config, plan, output, format, loader, toolchain)
     if sys.platform == "win32" and format in ("installer", "msi", "msix"):
         from serpens.distribution.windows import signed
         signed(artifact)
@@ -245,7 +250,7 @@ def build(config, plan, output, format, loader):
     return artifact
 
 
-def _build(config, plan, output, format, loader):
+def _build(config, plan, output, format, loader, compiler):
     from serpens.notification_identity import enabled, load_plugin
     if enabled(config):
         load_plugin(plan).Settings(config)
@@ -255,11 +260,11 @@ def _build(config, plan, output, format, loader):
     output.mkdir(parents=True, exist_ok=True)
     if sys.platform == "darwin":
         from serpens.distribution.macos import build_macos
-        return build_macos(config, plan, output, format)
+        return build_macos(config, plan, output, format, compiler)
     name = f"{config.package_id}-{config.version}-{config.mode}"
     with tempfile.TemporaryDirectory(prefix=".staging-", dir=output) as directory:
         bundle = Path(directory) / "bundle"
-        stage(config, plan, bundle, loader=loader, omit=output, format=format)
+        stage(config, plan, bundle, loader=loader, omit=output, format=format, compiler=compiler)
         if format == "bundle":
             destination = output / name
             publish_directory(bundle, destination)
@@ -268,7 +273,8 @@ def _build(config, plan, output, format, loader):
             from serpens.build_windows import build_installer
             icon = config.windows_icon.relative_to(config.root) if config.windows_icon is not None else None
             return build_installer(bundle, output / f"{name}-setup.exe", config.package_id, config.version,
-                                   title=config.title, icon=icon, settings=config.build, notifications=enabled(config))
+                                   title=config.title, icon=icon, settings=config.build, notifications=enabled(config),
+                                   toolchain=compiler)
         if sys.platform == "linux" and format in ("appimage", "rpm", "flatpak", "snap", "aur"):
             from serpens.distribution.linux import build_linux
             return build_linux(config, bundle, output, format)

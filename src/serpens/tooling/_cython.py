@@ -1,4 +1,4 @@
-"""Runs only inside the isolated uv build environment, with a private working directory."""
+"""Compile using a private working directory and the project's CPython ABI."""
 
 import os
 from pathlib import Path

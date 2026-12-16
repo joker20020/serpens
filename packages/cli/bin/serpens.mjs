@@ -13,6 +13,7 @@ if (action === "--version" || action === "-V") {
   console.log("  dev          Build the frontend and open the desktop window from the uv environment.");
   console.log("  doctor       Inspect platform, environment and IPC configuration.");
   console.log("  build        Build the frontend and package the desktop application.");
+  console.log("  build/doctor --compiler <path>  Select Visual Studio, x64 cl.exe or a Unix C compiler (SERPENS_CC).");
   console.log("  plugin add <name|wheel>   Install and enable a Serpens plugin with uv.");
   console.log("  icon <file>  Generate PNG, ICO and ICNS icons. Use --output for the target directory.");
   console.log("  dev --hmr    Start the local Vite server. Enable the Windows inspector with --devtools.");

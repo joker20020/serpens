@@ -63,7 +63,7 @@ function buildFrontend(root) {
   }
 }
 
-function projectArguments(args, cwd) {
+export function projectArguments(args, cwd) {
   const parsed = parseArgs({
     args,
     strict: false,
@@ -73,22 +73,28 @@ function projectArguments(args, cwd) {
       project: { type: "string" },
       mode: { type: "string" },
       output: { type: "string" },
+      compiler: { type: "string" },
     },
   });
   const skip = new Set();
   for (const token of parsed.tokens) {
-    if (token.kind !== "option" || !["project", "output"].includes(token.name)) continue;
+    if (token.kind !== "option" || !["project", "output", "compiler"].includes(token.name)) continue;
     if (!token.value || token.value.startsWith("--")) {
       throw new Error(`--${token.name} requires a path.`);
     }
     skip.add(token.index);
     if (!token.inlineValue) skip.add(token.index + 1);
   }
-  const { project, mode, output } = parsed.values;
+  const { project, mode, output, compiler } = parsed.values;
   if (mode !== undefined && mode !== "brownfield" && mode !== "isolation") {
     throw new Error("--mode must be brownfield or isolation.");
   }
-  return { project, mode, output: output && resolve(cwd, output), forwarded: args.filter((_, index) => !skip.has(index)) };
+  const forwarded = args.filter((_, index) => !skip.has(index));
+  if (compiler) {
+    const path = /[\\/]/.test(compiler) || existsSync(resolve(cwd, compiler));
+    forwarded.push("--compiler", path ? resolve(cwd, compiler) : compiler);
+  }
+  return { project, mode, output: output && resolve(cwd, output), forwarded };
 }
 
 export function pluginArguments(args, { desktop, root, cwd }) {
