@@ -252,6 +252,7 @@ uv run --no-sync serpens build --format bundle
 
 | 现象 | 检查方法 |
 | --- | --- |
+| 创建项目时 uv 提示找不到 `serpens-desktop==0.5.0` | 若 [PyPI 已有该版本](https://pypi.org/project/serpens-desktop/0.5.0/)，检查当前镜像是否已同步，再按下方命令刷新框架索引 |
 | 新参数不识别或旧版提示 `Invalid build setting` | 先按[升级指南](release.md#从-04x-升级)同步项目里的 Python 框架和 npm 包 |
 | Windows 找不到 `cl.exe` 或 `rc.exe` | 在 Visual Studio Installer 补装 MSVC x64 和 Windows SDK，重新打开终端运行 `npm run serpens doctor` |
 | Vue 构建提示 TypeScript 未导出 `./lib/tsc` | Vue 模板使用与 `vue-tsc` 兼容的 TypeScript 6。若已升级到 7，可运行 `npm install -D typescript@~6.0.3` 后重新构建 |
@@ -259,5 +260,13 @@ uv run --no-sync serpens build --format bundle
 | 点击按钮显示 `SERPENS_UNAVAILABLE` | `npm run dev` 只启动浏览器预览。用 `npm run serpens dev` 打开桌面窗口 |
 | 显示 `PERMISSION_DENIED` | 对照第 4 步核对窗口、权限和作用域，确认保存了 TOML 并重启桌面应用 |
 | 需要检查当前环境 | Vue 和 React 在根目录运行 `npm run serpens doctor`，HTML 在 `src-serpens/` 运行 `uv run --no-sync serpens doctor` |
+
+如果脚手架在创建目录前因本机索引过旧而失败，可直接调用与 npm 脚手架同版的 Python 入口。选择尚不存在的目录，将 `react` 换成 `vue` 也可以。生成后继续第 2 步的 `npm install` 和 `uv sync`。
+
+```bash
+uv tool run --refresh-package serpens-desktop --from "serpens-desktop==0.5.0" serpens init text-counter --template react
+```
+
+已有项目若在同步时遇到同样的问题，进入 `src-serpens/` 执行 `uv sync --refresh-package serpens-desktop`，保留现有代码和配置。
 
 接下来可以了解[项目目录和开发流程](development.md#推荐项目结构)、[窗口与托盘](windows-and-tray.md)、[IPC 与权限](ipc-security.md)和[插件安装](plugins.md#通过-cli-安装)。
