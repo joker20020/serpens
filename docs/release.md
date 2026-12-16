@@ -6,6 +6,8 @@
 
 ## 构建前准备
 
+**开发版** 默认用 Cython 编译应用后端。开发机需要 uv、与项目解释器匹配的 CPython 头文件和 C 编译器。Windows 安装 Visual Studio Build Tools 的“使用 C++ 的桌面开发”工作负载，包含 MSVC x64 与 Windows SDK。macOS 安装 Xcode Command Line Tools。Ubuntu 见下方命令。应用用户无需安装编译工具。
+
 Windows 11 x64 构建安装包需要 NSIS 编译器。安装到默认位置或加入 `PATH`，也可用 `SERPENS_MAKENSIS` 指向 `makensis.exe`。Serpens 的 Python 分发包随附官方 x64 WebView2 Loader，构建时会把它复制到应用包。高级场景可用 `SERPENS_WEBVIEW2_LOADER` 指向其他兼容的 Loader。[随包分发的 SDK](../src/serpens/host/webview2_sdk/README.md)
 
 `serpens dev` 和 Windows 安装器先检测系统的 Evergreen Runtime。如果缺少 Runtime，两者从微软下载引导程序，核对微软数字签名后静默安装。普通用户运行时使用当前用户的安装权限。已装有 Runtime 的机器可离线安装和运行 Serpens 应用。完全离线的新机器可预装微软的 Evergreen 独立安装包。[WebView2 Runtime 分发](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution)
@@ -13,11 +15,37 @@ Windows 11 x64 构建安装包需要 NSIS 编译器。安装到默认位置或�
 Ubuntu 24.04 x86_64 使用系统 CPython 3.12 与发行版的 GI 绑定。运行系统依赖安装命令，再到生成应用的 `src-serpens/` 或 Serpens 源码仓库根目录创建对应的 Python 环境。
 
 ```bash
-sudo apt-get install python3-gi gir1.2-gtk-4.0 gir1.2-webkit-6.0 dpkg
+sudo apt-get install build-essential python3-dev python3-gi gir1.2-gtk-4.0 gir1.2-webkit-6.0 dpkg
 uv venv --python /usr/bin/python3 --system-site-packages
 ```
 
 新应用首次通过 `uv sync` 同步依赖并生成 `uv.lock`，后续用 `uv sync --locked` 复现锁定的环境。Ubuntu 上如果 WebKitGTK 启动报告 `bwrap: setting up uid map: Permission denied`，可安装发行版的 `apparmor-profiles` 并用 `sudo apparmor_parser -r /usr/share/apparmor/extra-profiles/bwrap-userns-restrict` 加载 Bubblewrap 专用配置。
+
+## 应用代码打包模式
+
+本节适用于开发版。已发布的 0.4.2 仍按源码打包。开发调试始终使用项目源码。构建时 CLI 的 `--python-mode` 优先于 [serpens.toml 配置](configuration.md#打包与系统组件)，`--mode` 独立选择 IPC。
+
+| Python 模式 | 应用目录中的文件 | 适用场景 |
+| --- | --- | --- |
+| `cython`（默认） | 每个应用模块生成一个与当前 CPython ABI 匹配的扩展，Windows 为 `.pyd`，Linux 和 macOS 为 `.so` | 避免直接交付应用的 `.py` 文件 |
+| `source` | 保留筛选后的 `.py` 文件 | 调试发行包或使用依赖源文件的反射、动态加载工具 |
+
+从 Vue 或 React 项目根目录构建原生扩展版，或在纯 Python 模板的 `src-serpens/` 中构建源码版。
+
+```bash
+npm run serpens -- build --format bundle --python-mode cython --mode isolation
+uv run --no-sync serpens build --format bundle --python-mode source
+```
+
+构建机首次编译时，uv 在隔离环境中解析 Cython 和 setuptools。离线构建需预先缓存对应 Python 和平台的工具。构建不会向项目环境添加编译依赖。每个应用 `.py` 的相对路径应能映射到合法的模块名，包的 `__init__.py` 也会编译。额外的脚本、`.pyw`、`.pyx` 等非普通模块应通过 `build.exclude` 排除或使用源码模式。编译报错会中止构建，不会降级为源码。Windows 的 NSIS 安装包在两种模式下都要编译启动程序。仅制作 `source` 目录包可以跳过 C 工具链。
+
+编译范围是应用后端。保留 CPython、框架、插件和依赖原有的运行文件，包内仍可见引导脚本 `launch.py`、库源码、前端资源与配置。原生扩展仍可被分析，字符串常量可能直接可读。不要在代码、前端或配置中存放发布凭据和服务端密钥。
+
+### 核对发行包
+
+1. 用 `uv sync --locked` 准备干净的项目环境。构建基于该环境中已安装的文件，按 `uv.lock` 排除仅由 dev 组引入的包。缺少可识别的锁图时保留已安装包，未在锁图中登记的额外包也会保留。
+2. 先构建 `bundle`。检查 `manifest.json` 中 `python_build.mode`、`compiled_modules`、`sizes`、`distributions` 和 `files`。确认 `app/` 没有测试数据、凭据或多余模块，原生版没有应用源码。统计按目录给出文件数和未压缩字节数，清单本身不计入。
+3. 用包内解释器运行 `-I -B launch.py --verify`。在应用自检中覆盖自己的异步命令、工作进程和资源读取。动态导入、依赖源文件的检查和 `__file__` 后缀判断需要特别验证。各目标平台须分别构建。
 
 ## 用本地产物验证安装入口
 

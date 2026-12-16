@@ -182,6 +182,8 @@ npm run serpens -- build --format bundle
 
 上一步的 `--mode isolation` 只对那次启动生效。默认构建会生成 `.artifacts/dist/text-counter-0.1.0-brownfield/`。若想打包 Isolation 版，在构建命令末尾也加上 `--mode isolation`。
 
+如果使用仓库开发版，默认会通过 Cython 编译应用后端。请先准备[本机编译工具](release.md#构建前准备)，或用 `npm run serpens -- build --format bundle --python-mode source` 保留源码进行验证。已发布的 0.4.2 请直接使用上面的命令。
+
 进入终端打印的产物目录，用包内的 Python 启动应用。点击 **统计**，确认结果与开发时一致。
 
 | 平台 | 在产物目录中运行 |

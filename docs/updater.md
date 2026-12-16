@@ -4,6 +4,8 @@ Serpens Updater 是独立 wheel。应用启动后立即检查更新，默认每�
 
 ## 启用插件
 
+**Windows 开发版升级注意事项**　已发布的 Python 插件 0.1.1 只识别旧的 `payload-<hash>` 目录。使用新版 NSIS 布局时，请在构建应用前按下文安装同一提交生成的 updater wheel。新版插件兼容旧目录和 `versions/<版本>-<hash>`，会核对活动版本、目录和安装范围。仅升级 npm 客户端无法更新安装逻辑。
+
 在已执行 `uv sync` 的 Serpens 0.4.0 或更高版本项目根目录安装 Python 插件与可选的 TypeScript 客户端。本文的进度、诊断和重试接口需要插件 0.1.1。如果 PyPI 尚未提供对应版本，请按本节下方的本地 wheel 步骤安装后端。
 
 ```sh

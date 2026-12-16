@@ -101,6 +101,11 @@ Use the local artifact workflow to test a development build of the framework. [B
 
 Releases appear newest first. Dates use Beijing time (UTC+8). Plugins have their own release versions.
 
+### Unreleased
+
+- Builds compile application modules with Cython by default. Use `--python-mode source` to keep Python sources. The builder filters tests and development dependencies and reports file counts and sizes in the [manifest](docs/release.md#应用代码打包模式).
+- The [Windows installer](docs/windows-installer.md#安装目录与升级) adds a top-level application executable and versioned runtime directories. Apps with in-app updates need the matching Python updater plugin.
+
 ### 0.4.2 · 2026-12-17
 
 - **Windows taskbar** — Fixed a white strip that covered the taskbar when maximizing a [resizable frameless window](docs/windows-and-tray.md#windows-显示与缩放). The entire window now fits the current monitor’s work area. Explicit fullscreen still uses the entire monitor.

@@ -85,6 +85,12 @@ update_exit_timeout_ms = 60000
 maintainer = "Notebook Team <team@example.org>"
 description = "Notebook desktop application"
 category = "Office"
+exclude = ["benchmarks", "fixtures/*.json", "*.log"]
+
+[build.python]
+mode = "cython"
+include_dev = false
+include_dependency_tests = false
 
 [webview2]
 request_timeout_seconds = 10
@@ -94,6 +100,13 @@ install_timeout_seconds = 300
 ```
 
 前两项是默认目录。npm CLI 从前端项目根目录解析它们，`frontend_dist` 要与 Vite 的 `build.outDir` 一致，且包含生成的 `index.html`。Python CLI 从执行命令的目录解析 `output_dir`。两项都必须是相对子目录，不能包含 `..`。`--output` 优先于配置。
+
+开发版的 `build.python.mode` 只接受 `cython` 和 `source`。命令行可用 `--python-mode source` 临时覆盖。见[编译条件和验证方法](release.md#应用代码打包模式)。
+
+- `build.exclude` 追加应用目录排除项，默认空数组。按 Python `Path.match` 匹配相对路径，匹配目录会跳过整棵子树。禁止绝对路径和 `..`。若排除了入口、权限文件或声明的资源，构建会失败。
+- 两种模式都默认排除应用内的 `test/`、`tests/`、`test_*.py`、`*_test.py`、`conftest.py`、虚拟环境、缓存、`.env*`、常用私钥文件、`pyproject.toml`、`uv.lock` 和 `.map`。带 `.serpens-generated` 标记的前端输出只保留当前 IPC 模式。仍需自行检查自定义文件和敏感内容。
+- `include_dev = true` 保留 uv 锁文件中仅由 dev 组引入的已安装依赖。默认保留与运行时共享的依赖。
+- `include_dependency_tests = true` 保留标准库和第三方包中的 `test/`、`tests/`。个别库会在运行时导入这些模块。这个开关不影响应用自己的测试目录。
 
 `nsis_timeout_seconds` 控制 Windows 安装包编译时间。`update_exit_timeout_ms` 控制更新安装时等待旧应用退出的时间，Windows 由新安装器读取构建时的值，Ubuntu 由更新插件读取当前应用配置。Debian 包默认维护者为 `Serpens`，描述为应用 ID 加 ` desktop application`，桌面分类为 `Utility`。维护者和描述须为单行文本，分类填写一个桌面分类标识符。
 

@@ -2,9 +2,30 @@
 
 本页描述 NSIS。MSI、MSIX、签名与[卸载后的缓存清理](developer-tools.md#卸载清理)见开发版分发指南。
 
-本页适用于 Serpens 0.4.0 开发版。使用 [NSIS](https://nsis.sourceforge.io/Docs/Chapter4.html) 3.11 在 Windows 11 x64 构建。先按[本地产物指南](release.md#用本地产物验证安装入口)安装同一批的框架和 CLI。已发布的 0.3.0 不识别下列新配置。
+本页适用于 Serpens 开发版。使用 [NSIS](https://nsis.sourceforge.io/Docs/Chapter4.html) 3.11 和 MSVC x64、Windows SDK 在 Windows 11 x64 构建。先按[本地产物指南](release.md#用本地产物验证安装入口)安装同一批的框架和 CLI。
 
 启用[通知插件](notifications.md)后，安装器也按所选范围管理应用通知身份、图标和点击激活协议。用户取消开始菜单快捷方式仍可接收通知。
+
+## 安装目录与升级
+
+开发版在安装根目录提供带应用图标的 `<app.id>.exe`。开始菜单和桌面快捷方式指向这个入口。以下示例省略了版本目录名中由清单 SHA-256 生成的 16 位后缀的具体值。
+
+```text
+my-app/
+├── my-app.exe
+├── Uninstall.exe
+└── versions/
+    └── 1.2.3-<hash>/
+        ├── app/
+        ├── runtime/
+        ├── tools/
+        ├── launch.py
+        └── manifest.json
+```
+
+根目录启动程序将参数转交给当前版本的私有解释器后退出。文件、协议和通知处理程序直接使用版本目录内的解释器，便于 Windows 获取窗口进程及退出码。自动化自检也应使用 `runtime\python.exe -I -B launch.py --verify` 等待结果。安装记录的 `BundleDirectory` 指向当前版本目录。
+
+升级沿用原应用 ID、安装范围和安装位置，兼容从旧的 `payload-<hash>` 目录迁移。新版本解压并通过 WebView2 预检后才替换入口。注册失败时恢复原入口和注册信息，成功后清理不再被快捷方式引用的旧版本。卸载只清理托管内容，保留应用用户数据。启用了应用内更新的项目请同时安装[配套的 updater](updater.md#启用插件)。
 
 ## 配置双语安装
 
