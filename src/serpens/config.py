@@ -93,6 +93,25 @@ def _integer_settings(cls, table, section):
 
 
 @dataclass(frozen=True)
+class PythonBuild:
+    mode: str = "cython"
+    include_dev: bool = False
+    include_dependency_tests: bool = False
+
+    @classmethod
+    def load(cls, values):
+        if not isinstance(values, dict) or values.keys() - {item.name for item in fields(cls)}:
+            raise ValueError("Invalid build.python setting")
+        settings = cls(**values)
+        if settings.mode not in ("cython", "source"):
+            raise ValueError("build.python.mode must be cython or source")
+        for key in ("include_dev", "include_dependency_tests"):
+            if not isinstance(getattr(settings, key), bool):
+                raise ValueError(f"build.python.{key} must be a boolean")
+        return settings
+
+
+@dataclass(frozen=True)
 class BuildSettings:
     frontend_dist: str = "dist"
     output_dir: str = ".artifacts/dist"
@@ -110,6 +129,8 @@ class BuildSettings:
     after_build: tuple[str, ...] = ()
     resources: tuple[str, ...] = ()
     external_bins: tuple[str, ...] = ()
+    python: PythonBuild = field(default_factory=PythonBuild)
+    exclude: tuple[str, ...] = ()
 
     @classmethod
     def load(cls, table, root=None):
@@ -117,6 +138,7 @@ class BuildSettings:
                 or table.keys() - {item.name for item in fields(cls)} - {"windows"}):
             raise ValueError("Invalid build setting")
         table = dict(table)
+        table["python"] = PythonBuild.load(table.get("python", {}))
         table["file_associations"], table["protocols"] = declarations(
             table.get("file_associations", []), table.get("protocols", []), root)
         names = table.get("localized_names", {})
@@ -125,13 +147,13 @@ class BuildSettings:
             or not value.strip() or any(ord(c) < 32 for c in value) for tag, value in names.items()
         ):
             raise ValueError("Invalid build.localized_names")
-        for key in ("before_build", "after_build", "resources", "external_bins"):
+        for key in ("before_build", "after_build", "resources", "external_bins", "exclude"):
             if key not in table:
                 continue
             values = table[key]
             if not isinstance(values, list) or not all(isinstance(v, str) and v and "\0" not in v for v in values):
                 raise ValueError(f"build.{key} requires an array of strings")
-            if key in ("resources", "external_bins"):
+            if key in ("resources", "external_bins", "exclude"):
                 for value in values:
                     if Path(value).anchor or ".." in Path(value).parts or not Path(value).parts:
                         raise ValueError(f"Invalid build.{key} path")

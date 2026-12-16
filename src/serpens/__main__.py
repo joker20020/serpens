@@ -1,5 +1,5 @@
 from argparse import ArgumentParser
-from dataclasses import asdict
+from dataclasses import asdict, replace
 import hashlib
 import importlib
 import json
@@ -163,6 +163,9 @@ def installed_main(bundle):
             return 0
         manifest = json.loads((bundle / "manifest.json").read_text(encoding="utf-8"))
         config = ProjectConfig.load(bundle / "app", mode=manifest["mode"])
+        if "python_build" in manifest:
+            python = replace(config.build.python, mode=manifest["python_build"]["mode"])
+            config = replace(config, build=replace(config.build, python=python))
         if args.serpens_clean_cache or args.serpens_uninstall_cleanup:
             from serpens.distribution.cleanup import clean_data
             if args.serpens_uninstall_cleanup and "autostart" in dict(config.plugins):
@@ -257,6 +260,7 @@ def main() -> int:
     parser.add_argument("action", choices=("dev", "doctor", "build"))
     parser.add_argument("--project", type=Path, default=Path.cwd())
     parser.add_argument("--mode", choices=("brownfield", "isolation"))
+    parser.add_argument("--python-mode", choices=("cython", "source"), help="Override build.python.mode")
     parser.add_argument("--format", choices=("bundle", "installer", "deb", "app", "dmg", "pkg", "mas", "appimage",
                                                   "rpm", "flatpak", "snap", "aur", "msi", "msix"))
     parser.add_argument("--output", type=Path)
@@ -264,6 +268,8 @@ def main() -> int:
     parser.add_argument("--devtools", action="store_true", help="Enable the Windows development inspector")
     parser.add_argument("--verify", action="store_true", help="Run the app's native smoke check with dev")
     args = parser.parse_args()
+    if args.python_mode and args.action != "build":
+        parser.error("--python-mode requires build")
     if (args.devtools or args.dev_profile) and args.action != "dev":
         parser.error("--devtools requires dev")
     if args.verify and args.action != "dev":
@@ -271,6 +277,9 @@ def main() -> int:
     try:
         target = _target()
         config = ProjectConfig.load(args.project, mode=args.mode)
+        if args.python_mode:
+            python = replace(config.build.python, mode=args.python_mode)
+            config = replace(config, build=replace(config.build, python=python))
         environment = config.environment().resolve()
         if Path(sys.prefix).resolve() != environment:
             python = environment / ("Scripts/python.exe" if target == "windows" else "bin/python")

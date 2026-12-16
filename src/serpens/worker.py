@@ -4,6 +4,7 @@ import asyncio
 from concurrent.futures import CancelledError
 from dataclasses import dataclass
 import importlib
+from importlib.machinery import EXTENSION_SUFFIXES
 import inspect
 import json
 import logging
@@ -54,7 +55,9 @@ class WorkerEntry:
             raise ValueError("Worker entry must be module:function")
         root = root.resolve(strict=True)
         base = root.joinpath(*module.split("."))
-        matches = [path.resolve() for path in (base.with_suffix(".py"), base / "__init__.py") if path.is_file()]
+        matches = [path.resolve() for stem in (base, base / "__init__")
+                   for suffix in (".py", *EXTENSION_SUFFIXES)
+                   if (path := stem.with_suffix(suffix)).is_file()]
         if len(matches) != 1 or not matches[0].is_relative_to(root):
             raise ValueError(f"Worker module {module} must resolve to one source file inside {root}")
         return cls(module, function, root, matches[0])
@@ -137,7 +140,7 @@ def _launch_worker():
         "from serpens.worker import _main; _main()"
     )
     return subprocess.Popen(
-        [str(executable), "-I", "-c", bootstrap, site_path],
+        [str(executable), "-I", "-B", "-c", bootstrap, site_path],
         env=environment, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL if sys.stderr is None else None, close_fds=True, bufsize=0,
         creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,

@@ -15,7 +15,7 @@ from tempfile import TemporaryDirectory
 from xml.etree import ElementTree as ET
 
 from serpens._files import publish_directory
-from serpens.bundle import _copy, _launcher, _serpens_pth, check_site, copy_project, write_manifest
+from serpens.bundle import _launcher, check_site, stage_project, stage_site, stage_stdlib, write_manifest
 from serpens.ipc.authority import Peer
 
 
@@ -84,17 +84,10 @@ def _native_runtime(config, site, bundle, contents):
     bin_dir.mkdir(parents=True)
     python = bin_dir / "python3"
     shutil.copy2(Path(sys._base_executable).resolve(), python)
-    _copy(Path(sysconfig.get_path("stdlib")), library,
-          exclude={"site-packages", "__pycache__"}, check_links=False)
+    stage_stdlib(config, Path(sysconfig.get_path("stdlib")), library)
     target_site = library / "site-packages"
-    _copy(site, target_site, exclude=_serpens_pth | {"__pycache__"})
-    if any((site / name).exists() for name in _serpens_pth):
-        _copy(Path(__file__).resolve().parents[1], target_site / "serpens", exclude={"__pycache__"})
-    for marker in target_site.glob("*.dist-info/direct_url.json"):
-        marker.unlink()
-    from serpens.tooling.build import validate_payload
-    copy_project(config.root, bundle / "app", omit=contents.parents[2])
-    validate_payload(config, bundle / "app")
+    stage_site(config, site, target_site)
+    python_build = stage_project(config, bundle / "app", contents.parents[2])
     (bundle / "launch.py").write_text(_launcher, encoding="utf-8")
     for shared in lib.parent.glob("*.dylib"):
         shutil.copy2(shared.resolve(), runtime / "lib" / shared.name)
@@ -111,6 +104,7 @@ def _native_runtime(config, site, bundle, contents):
             local = "@executable_path/../lib/" + lib.name
             if original != local:
                 _run("install_name_tool", "-change", original, local, python)
+    return target_site, python_build
 
 
 def _icon(source, resources, work):
@@ -220,12 +214,13 @@ def build_macos(config, plan, output, format):
         _resources(config, resources)
         (contents / "Info.plist").write_bytes(plistlib.dumps(info))
         rights, child = _store_files(config, contents, work) if store else (None, None)
-        _native_runtime(config, site, bundle, contents)
+        site, python_build = _native_runtime(config, site, bundle, contents)
         for path in sorted(bundle.rglob("*")):
             if path.is_file() and (path.suffix in (".dylib", ".so") or path == bundle / "runtime/bin/python3"):
                 _sign(path, identity, child if path == bundle / "runtime/bin/python3" else None)
         write_manifest(bundle, {
             "package_id": config.package_id, "version": config.version, "platform": "macos",
+            "python_build": python_build,
             "arch": platform.machine(), "installation": config.installation(format),
             "mode": config.mode, "python": platform.python_version(), "system_dependencies": ["AppKit", "WebKit"],
             "distributions": sorted(

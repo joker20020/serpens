@@ -16,7 +16,7 @@ if (action === "--version" || action === "-V") {
   console.log("  plugin add <name|wheel>   Install and enable a Serpens plugin with uv.");
   console.log("  icon <file>  Generate PNG, ICO and ICNS icons. Use --output for the target directory.");
   console.log("  dev --hmr    Start the local Vite server. Enable the Windows inspector with --devtools.");
-  console.log("Options: --project <path>, --mode brownfield|isolation, --format bundle|installer|msi|msix|deb|appimage|rpm|flatpak|snap|aur|app|dmg|pkg|mas, --output <path>");
+  console.log("Options: --project <path>, --mode brownfield|isolation, --python-mode cython|source, --format bundle|installer|msi|msix|deb|appimage|rpm|flatpak|snap|aur|app|dmg|pkg|mas, --output <path>");
 } else {
   try {
     if (action === "init") {

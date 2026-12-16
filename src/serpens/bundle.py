@@ -14,9 +14,14 @@ import sysconfig
 import tempfile
 
 from serpens._files import publish_directory
+from serpens.tooling.collection import dependency_filter
+from serpens.tooling.native import compile_app
 
 
 _local = {".git", ".venv", ".serpens", ".artifacts", ".pytest_cache", "__pycache__", "node_modules", ".env", ".npmrc", ".pypirc", "release.local.toml"}
+_local.update({"test", "tests", "conftest.py", ".ruff_cache", ".mypy_cache", ".tox", ".nox",
+               ".coverage", ".idea", ".vscode", ".github", ".gitignore", ".python-version",
+               "pyproject.toml", "uv.lock", "pytest.ini", ".serpens-generated"})
 _serpens_pth = {"_editable_impl_serpens.pth", "_editable_impl_serpens_desktop.pth"}
 _launcher = """from pathlib import Path
 import site
@@ -36,12 +41,13 @@ raise SystemExit(installed_main(ROOT))
 """
 
 
-def _copy(source, target, *, exclude=(), omit=None, check_links=True):
+def _copy(source, target, *, exclude=(), omit=None, check_links=True, skip=None):
     def ignore(directory, names):
         ignored = set()
         for name in names:
             path = Path(directory) / name
-            if (name in exclude or path == omit or name.endswith((".pyc", ".pyo"))
+            if (name in exclude or path == omit or name.lower().endswith((".pyc", ".pyo"))
+                    or skip and skip(path.relative_to(source))
                     or exclude is _local and (name.startswith(".env.") or name.lower().endswith(
                         (".pfx", ".p12", ".key", ".p8", ".pem", ".mobileprovision", ".provisionprofile", ".local.env")
                     ))):
@@ -52,8 +58,41 @@ def _copy(source, target, *, exclude=(), omit=None, check_links=True):
     shutil.copytree(source, target, ignore=ignore)
 
 
-def copy_project(source, target, *, omit=None):
-    _copy(source, target, exclude=_local, omit=omit)
+def copy_project(source, target, *, omit=None, patterns=(), mode=None):
+    def skip(relative):
+        name = relative.name.lower()
+        if name in _local or name.endswith((".map", ".pyi", "_test.py")) or (
+                name.startswith("test_") and name.endswith(".py")):
+            return True
+        if mode and len(relative.parts) == 1 and name in ("brownfield", "isolation") and name != mode:
+            if (source / relative / ".serpens-generated").is_file():
+                return True
+        return any(relative.match(pattern) for pattern in patterns)
+
+    _copy(source, target, exclude=_local, omit=omit, skip=skip)
+
+
+def stage_project(config, app, omit):
+    from serpens.config import ProjectConfig
+    from serpens.tooling.build import validate_payload
+    from serpens.worker import WorkerEntry
+
+    copy_project(config.root, app, omit=omit, patterns=config.build.exclude, mode=config.mode)
+    required = [Path("serpens.toml"), Path(config.mode, "index.html"), Path("sdk/desktop.js"),
+                config.authority.relative_to(config.root)]
+    if config.mode == "isolation":
+        required.extend(config.isolation_dir.relative_to(config.root) / name for name in ("index.html", "frame.js"))
+    for path in required:
+        if (config.root / path).is_file() and not (app / path).is_file():
+            raise ValueError(f"Required file excluded from staged application: {path}")
+    mode = config.build.python.mode
+    compiled = compile_app(app) if mode == "cython" else 0
+    validate_payload(config, app)
+    staged = ProjectConfig.load(app, mode=config.mode)
+    for target in (staged.entry, staged.verify):
+        if target:
+            WorkerEntry.from_project(target, app)
+    return {"mode": mode, "compiled_modules": compiled}
 
 
 def check_site(site):
@@ -92,12 +131,21 @@ def _digest(path):
 def write_manifest(root, data):
     files = {file.relative_to(root).as_posix(): _digest(file)
              for file in sorted(root.rglob("*")) if file.is_file() and file != root / "manifest.json"}
+    sizes = {}
+    for name in files:
+        group = sizes.setdefault(name.split("/")[0], {"files": 0, "bytes": 0})
+        group["files"] += 1
+        group["bytes"] += (root / name).stat().st_size
     (root / "manifest.json").write_text(
-        json.dumps({**data, "files": files}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        json.dumps({**data, "sizes": sizes, "files": files}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
+    if "python_build" in data:
+        print(f"Python {data['python_build']['mode']} | " + " | ".join(
+            f"{key} {group['files']} files, {group['bytes'] / 1048576:.2f} MiB"
+            for key, group in sizes.items()), file=sys.stderr)
 
 
-def _runtime(destination, site, system):
+def _runtime(destination, site, system, config):
     destination.mkdir()
     stdlib = Path(sysconfig.get_path("stdlib"))
     if system == "windows":
@@ -126,18 +174,29 @@ def _runtime(destination, site, system):
             if shared.is_file():
                 shutil.copy2(shared, destination / "lib" / filename)
         library = destination / "lib" / "python3.12"
-    _copy(stdlib, library, exclude={"site-packages", "dist-packages", "__pycache__"}, check_links=False)
+    stage_stdlib(config, stdlib, library)
     target_site = library / "site-packages"
-    _copy(site, target_site, exclude=_serpens_pth | {"__pycache__"})
-    if any((site / filename).is_file() for filename in _serpens_pth):
-        _copy(Path(__file__).parent, target_site / "serpens", exclude={"__pycache__"})
-    for marker in target_site.glob("*.dist-info/direct_url.json"):
-        marker.unlink()  # Install origins may contain build-machine paths.
+    stage_site(config, site, target_site)
     if system == "linux":
         (target_site / "serpens_ubuntu_gi.pth").write_text(
             "/usr/lib/python3/dist-packages\n", encoding="utf-8"
         )
-    return destination / ("python.exe" if system == "windows" else "bin/python3")
+    return target_site
+
+
+def stage_stdlib(config, stdlib, library):
+    ignored = {"site-packages", "dist-packages", "__pycache__"}
+    if not config.build.python.include_dependency_tests:
+        ignored.update({"test", "tests"})
+    _copy(stdlib, library, exclude=ignored, check_links=False)
+
+
+def stage_site(config, site, target_site):
+    _copy(site, target_site, exclude=_serpens_pth | {"__pycache__"}, skip=dependency_filter(config, site))
+    if any((site / filename).is_file() for filename in _serpens_pth):
+        _copy(Path(__file__).parent, target_site / "serpens", exclude={"__pycache__", "templates"})
+    for marker in target_site.glob("*.dist-info/direct_url.json"):
+        marker.unlink()  # Install origins may contain build-machine paths.
 
 
 def stage(config, plan, bundle, *, loader=None, omit=None, format="bundle"):
@@ -149,10 +208,8 @@ def stage(config, plan, bundle, *, loader=None, omit=None, format="bundle"):
         raise ValueError("Start the build from the project's uv virtual environment")
     check_site(site)
     bundle.mkdir()
-    _runtime(bundle / "runtime", site, system)
-    copy_project(config.root, bundle / "app", omit=omit)
-    from serpens.tooling.build import validate_payload
-    validate_payload(config, bundle / "app")
+    python_build = stage_project(config, bundle / "app", omit)
+    site = _runtime(bundle / "runtime", site, system, config)
     if system == "windows":
         (bundle / "tools").mkdir()
         shutil.copy2(loader, bundle / "tools" / "WebView2Loader.dll")
@@ -163,6 +220,7 @@ def stage(config, plan, bundle, *, loader=None, omit=None, format="bundle"):
         "package_id": config.package_id, "version": config.version, "platform": system, "arch": "x86_64",
         "installation": config.installation(format),
         "mode": config.mode, "python": platform.python_version(),
+        "python_build": python_build,
         "system_dependencies": ["WebView2 Evergreen Runtime"] if system == "windows" else [
             "python3-gi", "gir1.2-gtk-4.0", "gir1.2-webkit-6.0",
         ],
