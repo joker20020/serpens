@@ -99,6 +99,10 @@ Use the local artifact workflow to test a development build of the framework. [B
 
 Releases appear newest first. Dates use Beijing time (UTC+8). Plugins have their own release versions.
 
+### Framework · Unreleased
+
+- **Windows taskbar** — Fixed a white strip that covered the taskbar when maximizing a [resizable frameless window](docs/windows-and-tray.md#windows-显示与缩放). The entire window now fits the current monitor’s work area. Explicit fullscreen still uses the entire monitor.
+
 ### Updater 0.1.1 · Unreleased
 
 - The [updater](docs/updater.md) retries transient failures and resumes interrupted downloads within the same app session. Checks and downloads each have a total time budget. The installer is verified again before launch.
@@ -107,7 +111,7 @@ Releases appear newest first. Dates use Beijing time (UTC+8). Plugins have their
 ### 0.4.1 · 2026-12-15
 
 - **Windows tray** — Fixed blank custom menus on first open and after dismissal. WebView2 visibility now follows its host window.
-- **Frameless Windows apps** — Removed the bright strip along the top when resizing is enabled. All four edges and corners remain resizable, and maximized windows use the monitor's work area.
+- **Frameless Windows apps** — Removed the bright strip along the top when resizing is enabled. All four edges and corners remain resizable, and the maximized client area fits the monitor's work area.
 - **Upgrade** — Run `uv add "serpens-desktop==0.4.1"` in `src-serpens/` and [rebuild the application](docs/windows-and-tray.md). Both fixes are in the Python host, so updating npm packages alone will leave the old behavior in place.
 
 ### 0.4.0 · 2026-12-15

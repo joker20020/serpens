@@ -20,6 +20,26 @@ def test_frameless_resize_thresholds_on_negative_monitor(dpi):
         assert dx > thickness(96)[0] and dy > thickness(96)[1]
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="Requires Win32 structures")
+@pytest.mark.parametrize("work, position, size", [
+    ((-1920, -120, 0, 912), (0, 0), (1920, 1032)),  # Bottom
+    ((-1920, -72, 0, 960), (0, 48), (1920, 1032)),  # Top
+    ((-1848, -120, 0, 960), (72, 0), (1848, 1080)),  # Left
+    ((-1920, -120, -72, 960), (0, 0), (1848, 1080)),  # Right
+    ((-1920, -120, 0, 960), (0, 0), (1920, 1080)),  # No reserved area
+])
+def test_frameless_maximize_uses_monitor_relative_work_area(work, position, size):
+    from ctypes import wintypes as w
+    from serpens.host.win32 import MonitorInfo
+    from serpens.host.win32_desktop import MinMaxInfo
+
+    monitor = MonitorInfo(monitor=w.RECT(-1920, -120, 0, 960), work=w.RECT(*work))
+    limits = MinMaxInfo()
+    limits.maximize_in_work_area(monitor)
+    assert (limits.max_position.x, limits.max_position.y) == position
+    assert (limits.max_size.x, limits.max_size.y) == size
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="Requires Win32 DPI APIs")
 def test_native_window_uses_monitor_dpi_and_accepts_suggested_bounds():
     import ctypes as c

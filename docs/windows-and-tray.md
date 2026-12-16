@@ -104,13 +104,15 @@ Python 后端可在声明 `with_context=True` 的命令内使用 `context.window
 
 自定义托盘窗口首次打开、失焦收起和重新打开时，宿主会同步 HWND 和 WebView2 控制器的可见性。应用可在页面处理 Esc 并调用 `dismissMenu()`。页面挂载或按钮存在并不能说明窗口已经绘制。
 
-使用 `decorations = false` 和 `setResizable(true)` 时，需要为该窗口授予 `serpens:window-manage` 的 `set-resizable`。普通窗口的客户区延伸到窗口边缘，系统按显示器 DPI 确定缩放区域。请将可点击控件放在缩放区域内侧。最大化时内容限制在显示器工作区，恢复后重新启用边缘和四角缩放。
+使用 `decorations = false` 和 `setResizable(true)` 时，需要为该窗口授予 `serpens:window-manage` 的 `set-resizable`。普通窗口的客户区延伸到窗口边缘，系统按显示器 DPI 确定缩放区域。请将可点击控件放在缩放区域内侧。
+
+0.4.1 只限制了最大化时的客户区，原生窗口外框仍可能遮住任务栏并显示白条。开发版已修复此问题。`maximize()` 和 `toggleMaximize()` 会按当前显示器的工作区定位和缩放整个无边框窗口，并保留应用设置的尺寸约束。还原后可以继续拖动四边和四角。需要覆盖整个显示器时使用 `setFullscreen(true)`。修复位于 Python 宿主，已有应用需使用修复后的框架重新构建。
 
 ## 验收
 
 分别运行 `npm run serpens -- dev --mode brownfield` 和 `npm run serpens -- dev --mode isolation`。点击最小化，打开托盘菜单，分别检查收起、恢复主窗口和退出。窗口按钮、拖动、键盘、焦点与多显示器边界需要实际交互复核。自动测试见[窗口控制](../tests/e2e/test_window_api.py)和[托盘窗口](../tests/e2e/test_tray_popup.py)。
 
-在可见且未锁屏的 Windows 11 桌面运行[绘制回归](../tests/e2e/test_windows_rendering.py)。启用像素检查后请勿遮挡测试窗口。默认测试仍会检查控制器、页面状态、客户区、工作区和八个方向的系统缩放命令。
+在可见且未锁屏的 Windows 11 桌面运行[绘制回归](../tests/e2e/test_windows_rendering.py)。启用像素检查后请勿遮挡测试窗口。默认测试检查控制器、页面状态、最大化外框与客户区、全屏切换和八个方向的系统缩放命令。若最大化前能在工作区外定位到系统任务栏，测试还会确认最大化和还原后相同坐标仍命中任务栏。
 
 ```powershell
 $env:SERPENS_TEST_WINDOW_PIXELS = '1'

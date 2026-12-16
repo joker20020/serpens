@@ -185,7 +185,32 @@ def place_for_pixel_check(window):
     pytest.fail("No unobstructed area for the window pixel test")
 
 
-def test_frameless_resizing(desktop):
+def taskbar_hits(screen):
+    """Sample visible shell windows on any reserved edge of this monitor."""
+    from serpens.host import win32
+
+    target = win32.api(win32.user, "WindowFromPoint", w.HWND, w.POINT)
+    class_name = win32.api(win32.user, "GetClassNameW", c.c_int, w.HWND, w.LPWSTR, c.c_int)
+    work = screen["workArea"]
+    x, y = screen["position"]["x"], screen["position"]["y"]
+    right, bottom = x + screen["size"]["width"], y + screen["size"]["height"]
+    left, top = work["position"]["x"], work["position"]["y"]
+    cx, cy = (x + right) // 2, (y + bottom) // 2
+    hits = {}
+    for start, end, vertical in ((x, left, False), (left + work["size"]["width"], right, False),
+                                 (y, top, True), (top + work["size"]["height"], bottom, True)):
+        if end <= start:
+            continue
+        for offset in (start, (start + end) // 2, end - 1):
+            point = (cx, offset) if vertical else (offset, cy)
+            root = win32.get_ancestor(target(w.POINT(*point)), 2)  # GA_ROOT
+            name = c.create_unicode_buffer(128)
+            if class_name(root, name, len(name)) and name.value in {"Shell_TrayWnd", "Shell_SecondaryTrayWnd"}:
+                hits[point] = root
+    return hits
+
+
+def test_frameless_resizing(desktop, native_windows):
     from serpens.host import win32
     window = desktop.windows["main"]
     hwnd = window.hwnd
@@ -218,15 +243,52 @@ def test_frameless_resizing(desktop):
             check_resize_commands(window, xs, ys)
         else:
             assert window.desktop.border.hwnd is None
-    work = window.desktop.control("current-monitor", None)["workArea"]
+    # Pixel checks temporarily raise the HWND. Test ordinary maximization without topmost.
+    window.desktop.control("set-always-on-top", False)
+    window.control("set-focus", None)
+    assert not window.desktop.control("is-always-on-top", None)
+    screen = window.desktop.control("current-monitor", None)
+    taskbar = taskbar_hits(screen)
+    work = screen["workArea"]
     x, y = work["position"]["x"], work["position"]["y"]
-    window.control("maximize", None)
+    width, height = work["size"]["width"], work["size"]["height"]
+    window.control("toggle-maximize", None)
     desktop.wait(lambda: window.desktop.border.hwnd is None, "no resize border when maximized")
-    assert bounds(True) == (x, y, x + work["size"]["width"], y + work["size"]["height"])
+    assert window.bounds == (0, 0, width, height)
+    assert bounds(True) == (x, y, x + width, y + height)
+    assert bounds() == bounds(True)
+    native_windows.report.update(maximized_bounds=bounds(), taskbar_points=list(taskbar),
+                                 window_dpi=win32.window_dpi(hwnd))
+    if taskbar:
+        desktop.wait(lambda: taskbar.items() <= taskbar_hits(screen).items(), "taskbar remains clickable", timeout=3)
     assert hit(x + 1, y + 1) == 1
     window.control("unmaximize", None)
     desktop.wait(lambda: window.desktop.border.hwnd, "restored resize border")
     assert bounds(True) == bounds() == normal
+    if taskbar:
+        desktop.wait(lambda: taskbar.items() <= taskbar_hits(screen).items(), "taskbar after restore", timeout=3)
     window.control("set-decorations", True)
     desktop.wait(lambda: window.desktop.border.hwnd is None, "native frame restored")
     assert bounds(True)[1] > bounds()[1]
+
+
+def test_frameless_maximize_limits_and_fullscreen(desktop):
+    window = desktop.windows["main"]
+    control = window.desktop.control
+    control("set-resizable", True)
+    screen = control("current-monitor", None)
+    work = screen["workArea"]
+    limit = {key: value - 64 for key, value in work["size"].items()}
+    control("set-size-constraints", {"min": {"width": 320, "height": 240}, "max": limit})
+    window.control("maximize", None)
+    assert control("outer-size", None) == limit
+    window.control("unmaximize", None)
+    control("set-size-constraints", {"min": None, "max": None})
+    window.control("maximize", None)
+    assert control("outer-size", None) == work["size"]
+    control("set-fullscreen", True)
+    assert control("outer-position", None) == screen["position"]
+    assert control("outer-size", None) == screen["size"]
+    control("set-fullscreen", False)
+    assert control("outer-position", None) == work["position"]
+    assert control("outer-size", None) == work["size"]

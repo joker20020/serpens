@@ -50,6 +50,18 @@ class Monitor(api.MonitorInfo):
     _fields_ = [("device", w.WCHAR * 32)]
 
 
+class MinMaxInfo(c.Structure):
+    _fields_ = [("reserved", w.POINT), ("max_size", w.POINT), ("max_position", w.POINT),
+                ("min_track", w.POINT), ("max_track", w.POINT)]
+
+    def maximize_in_work_area(self, info):
+        # WM_NCCALCSIZE only clips the client. The outer HWND must also
+        # leave the taskbar uncovered. Maximize offsets are monitor-relative.
+        work, screen = info.work, info.monitor
+        self.max_position = w.POINT(work.left - screen.left, work.top - screen.top)
+        self.max_size = w.POINT(work.right - work.left, work.bottom - work.top)
+
+
 def required(ok):
     if not ok:
         raise c.WinError(c.get_last_error())
@@ -209,13 +221,17 @@ class Desktop:
                 if self.event("close-requested", {"id": token}):
                     self.closing = (token, time.monotonic() + 2)
                     return 0
-            if msg == 0x24 and lp and (self.minimum or self.maximum):  # WM_GETMINMAXINFO
+            if msg == 0x24 and lp:  # WM_GETMINMAXINFO
                 result = shell._default_subclass(hwnd, msg, wp, lp)
-                points = c.cast(lp, PTR(w.POINT))
+                limits = c.cast(lp, PTR(MinMaxInfo)).contents
+                if not self.full and frame.enabled(hwnd):
+                    info = api.MonitorInfo(size=c.sizeof(api.MonitorInfo))
+                    if api.monitor_info(_monitor(hwnd, 2), c.byref(info)):  # MONITOR_DEFAULTTONEAREST
+                        limits.maximize_in_work_area(info)
                 if self.minimum:
-                    points[3] = w.POINT(*self.minimum)
+                    limits.min_track = w.POINT(*self.minimum)
                 if self.maximum:
-                    points[4] = w.POINT(*self.maximum)
+                    limits.max_track = w.POINT(*self.maximum)
                 return result
             if msg == 0x20 and self.cursor is not None and lp & 0xffff == 1:
                 _cursor(self.cursor)
