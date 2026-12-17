@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="212" viewBox="0 0 1000 212" role="img" aria-labelledby="title desc">
+  <title id="title">Serpens IPC · app.ping</title>
+  <desc id="desc">The main WebView invokes app.ping. The Python host checks app:ping and desktop scope before returning Hello, Ada!</desc>
+  <defs>
+    <linearGradient id="back" x2="1" y2=".4">
+      <stop stop-color="#0c222a"/><stop offset="1" stop-color="#101527"/>
+    </linearGradient>
+    <marker id="arrow" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto">
+      <path d="M0 0 6 3 0 6Z" fill="#80eccc"/>
+    </marker>
+  </defs>
+  <rect width="1000" height="212" rx="18" fill="url(#back)"/>
+  <g stroke-width="2" fill="none" stroke="#80eccc" marker-end="url(#arrow)">
+    <path d="M305 80H352"/><path d="M647 80H694"/>
+    <path d="M831 132V165Q831 175 821 175H675"/>
+    <path d="M325 175H179Q169 175 169 165V137"/>
+  </g>
+  <g fill="#0b1420" stroke="#325361" stroke-width="1.5">
+    <rect x="32" y="27" width="273" height="105" rx="13"/>
+    <rect x="360" y="27" width="280" height="105" rx="13"/>
+    <rect x="702" y="27" width="266" height="105" rx="13"/>
+  </g>
+  <g font-family="Segoe UI,Arial,sans-serif" font-size="22" font-weight="600" fill="#f0f9ff">
+    <text x="94" y="68">WebView</text>
+    <text x="420" y="68">Permission check</text>
+    <text x="766" y="68">Python</text>
+  </g>
+  <g fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+    <g stroke="#77ecc8">
+      <rect x="56" y="48" width="25" height="20" rx="3"/><path d="M56 54H81"/>
+    </g>
+    <g stroke="#84d7ff">
+      <rect x="386" y="55" width="20" height="15" rx="3"/><path d="M390 54V51a6 6 0 0 1 12 0V54M396 61V64"/>
+    </g>
+    <path stroke="#b6adff" d="m730 49 9 9-9 9m13 0h10"/>
+  </g>
+  <g font-family="Cascadia Mono,Consolas,monospace" font-size="18">
+    <text x="56" y="105" fill="#89f6d3">invoke("app.ping")</text>
+    <text x="384" y="105" fill="#93ddff">app:ping · desktop</text>
+    <text x="727" y="105" fill="#c3bdff">ping(**args)</text>
+    <text x="500" y="182" text-anchor="middle" fill="#89f6d3">{"message": "Hello, Ada!"}</text>
+  </g>
+</svg>

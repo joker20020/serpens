@@ -1,103 +1,135 @@
-# Serpens
+[简体中文](README.md) · **English**　｜　[Quick start](#quick-start) · [Run Wave Lab](#run-wave-lab) · [Docs](#documentation) · [Changelog](#changelog)
 
-[简体中文](README.md)
+[![Serpens · Desktop apps with Python and the web. The Wave Lab demo running in WebView2.](docs/assets/serpens.png)](examples/wave-lab/)
 
-<img src="src/serpens/templates/desktop/sdk/serpens.png" alt="Serpens icon" width="88" align="right">
+[![PyPI](https://img.shields.io/pypi/v/serpens-desktop?color=13796b&label=PyPI)](https://pypi.org/project/serpens-desktop/) [![npm](https://img.shields.io/npm/v/create-serpens?color=315cad&label=npm)](https://www.npmjs.com/package/create-serpens) [![Ubuntu desktop acceptance](https://github.com/joker20020/serpens/actions/workflows/ubuntu-acceptance.yml/badge.svg)](https://github.com/joker20020/serpens/actions/workflows/ubuntu-acceptance.yml)
 
-A Python desktop framework for Windows and Ubuntu with native WebViews, Vue and React starters, scoped IPC, and self-contained installers.
+**Turn a Python script into a desktop app your users can double-click.** Build the UI in Vue, React or plain HTML and call Python functions on the same machine. Serpens renders the UI in the system WebView and bundles a private Python runtime with your dependencies. Your users don’t need to install Python or start a local HTTP server.
 
-## Features
-
-- **System WebViews** use WebView2 on Windows 11 x64 and WebKitGTK on Ubuntu 24.04 x86_64. Ubuntu supports Wayland and X11.
-- **Scoped IPC** exposes Python commands and events through Brownfield or Isolation. Capabilities define which windows can invoke each operation and which scopes they can use.
-- **Python plugins** extend an application from its uv environment. Selected commands can run in a separate Python worker process.
-- **Desktop integration** includes application icons, startup pages, platform directory lookup, and optional minimize-to-tray behavior.
-- **Application packaging** bundles a private Python runtime in Windows installers and Ubuntu deb packages. An optional updater supports signed releases from GitHub or a self-hosted HTTPS server.
+Want to see what that looks like? [Run Wave Lab](#run-wave-lab), the app in the banner. To start your own project, pick a template below.
 
 ## Quick start
 
-[Build a text counter from a starter project](docs/quickstart.md) (Chinese). The tutorial walks through adding a Python command, granting the main window access, displaying the result and packaging the app.
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and Python 3.11+. For Vue or React, add Node.js 24 and npm. You can start developing without a C compiler.
 
-Install uv and Python 3.11 or later. Vue and React projects also need Node.js 24 and npm. Windows uses the installed Evergreen WebView2 Runtime or installs it automatically when needed. Ubuntu uses system Python with GI bindings.
+<details>
+<summary><strong>Ubuntu 24.04</strong> setup · Windows 11 users can skip this step</summary>
 
-Create a Vue project from the npm distribution. Use `react` for the React starter. The generator writes the project files, and `uv sync` creates the Python environment.
+Install the system WebView and Python bindings.
+
+```bash
+sudo apt install python3-gi gir1.2-gtk-4.0 gir1.2-webkit-6.0
+```
+
+After creating the project, run `uv venv --python /usr/bin/python3 --system-site-packages src-serpens/.venv` from its root before the first `uv sync`. If you are already in `src-serpens/`, omit the final `src-serpens/.venv` argument.
+
+</details>
+
+### Vue or React
+
+Create a project from the published packages. For React, replace `vue` at the end of the first line with `react`.
 
 ```bash
 npm create serpens@latest my-app -- --template vue
 cd my-app
 npm install
-cd src-serpens
-# On Ubuntu, first run uv venv --python /usr/bin/python3 --system-site-packages
-uv sync
-cd ..
+uv sync --project src-serpens
 npm run serpens dev
 ```
 
-For an HTML and Python project, install the CLI from PyPI and select the `vanilla` starter.
+The Vite starter opens in a desktop window. Edit the UI in `src/` and the Python backend in `src-serpens/app.py`. Commit the `uv.lock` file that `uv sync` creates.
+
+<details>
+<summary><strong>Python and plain HTML</strong> without Node.js</summary>
 
 ```bash
-uv tool install serpens-desktop
-serpens init my-app --template vanilla
+uv tool run --refresh-package serpens-desktop --from serpens-desktop serpens init my-app --template vanilla
 cd my-app/src-serpens
-# On Ubuntu, first run uv venv --python /usr/bin/python3 --system-site-packages
 uv sync
 uv run --no-sync serpens dev
 ```
 
-Vue and React keep their Vite starter files in `src/`. The Python app, window configuration, capabilities, and desktop SDK live in `src-serpens/`. Edit `app.py` to register commands and `capabilities.toml` to authorize calls from the frontend. [Application layout and commands](docs/development.md)
+The window should display **Hello, Serpens!**. Edit `brownfield/index.html` or `isolation/index.html` for the corresponding IPC mode.
 
-## Call Python from TypeScript
+</details>
 
-The Vue and React starters include `@serpens-app/api` as of 0.3.0. In an existing frontend, run `npm install @serpens-app/api` to use typed commands, events and directory queries.
+## Call Python from the UI
+
+The Vue and React starters already include a Python command. Append this code to `src/main.ts` or `src/main.tsx` to display **Hello, Ada!** in the desktop window.
 
 ```ts
-import { invoke, isSerpens } from "@serpens-app/api/core";
+import { invoke } from "@serpens-app/api/core";
 
-if (isSerpens()) {
-  const reply = await invoke<{ message: string }>("app.ping", {
-    scope: "desktop",
-    name: "Ada",
-  });
-  console.log(reply.message); // Hello, Ada!
-}
+invoke<{ message: string }>("app.ping", { scope: "desktop", name: "Ada" })
+  .then(({ message }) => document.body.prepend(message))
+  .catch((error) => console.error(error));
 ```
 
-Brownfield and Isolation use the same imports and enforce the window's existing capabilities. [Frontend API](packages/api/README.md) · [Project settings](docs/configuration.md)
+![The main window calls app.ping. The host checks the app:ping permission and desktop scope before Python returns Hello, Ada!](docs/assets/command.svg)
 
-## Windows and trays
+Here’s the function that handles the call. You’ll find it inside `create_app()` in `src-serpens/app.py`.
 
-Serpens 0.4.0 adds frameless windows, scoped window controls, custom tray actions and a [separate tray menu WebView](examples/tray-menu/). Version 0.3.0 provides the native Open and Exit menu. The AppKit host and macOS packaging are experimental. [Window controls](docs/windows-and-tray.md) · [Tauri 2 desktop coverage](docs/tauri-parity.md) · [API checklist](docs/tauri-api-index.md)
+```python
+@app.command("app.ping", permission="app:ping", scope="scope",
+             params={"scope": str, "name": str})
+def ping(*, scope, name):
+    return {"message": f"Hello, {name}!"}
+```
 
-- [Windows, WebViews, menus and trays](docs/desktop-api.md) · [Targeted events and resources](docs/ipc-resources.md)
-- [Desktop plugins and permissions](docs/desktop-plugins.md) · [Vite, icons and installers](docs/developer-tools.md) · [Testing SDK](docs/testing-sdk.md)
-- [Linux and macOS packaging](docs/platform-distribution.md) · [Acceptance results and limitations](docs/desktop-acceptance.md)
+Who gets to call it? The starter’s `src-serpens/capabilities.toml` grants the app’s `main` window access to the `desktop` scope. Change the frontend scope to `"other"` to see `PERMISSION_DENIED` in the console. Both the default Brownfield mode and the optional Isolation mode use the same commands and grants.
 
-Current-user uninstallers clean framework caches and preserve personal data. For managed installations, quit the app and pass `--serpens-uninstall-cleanup` to its launcher as the affected user before removing the package.
+**[Build a text counter from the starter →](docs/quickstart.md)** The full tutorial in Chinese walks through adding a command, granting access and building the app.
 
-## Build an application
+## Run Wave Lab
 
-Run `npm run serpens doctor` to check compiler discovery, then `npm run serpens build` from a Vue or React project root. For the HTML starter, run `uv run --no-sync serpens build` from `src-serpens/`. Windows installers need MSVC x64, the Windows SDK and NSIS. Ubuntu deb builds need `build-essential`, `python3-dev` and `dpkg-deb`.
+Drag the **Cycles** slider or switch between **Tide**, **Pulse** and **Echo**. Python computes 44 curves using just the standard library. The WebView draws them on a canvas. The example ships in this repository and runs without Node.js.
 
-Cython compiles application modules by default. On Windows and Ubuntu, `npm run serpens -- build --format bundle --python-mode source` creates a directory bundle with Python sources without a C compiler. [Build and installation guide](docs/release.md) · [Upgrade from 0.4.x](docs/release.md#从-04x-升级)
+```bash
+git clone https://github.com/joker20020/serpens.git
+cd serpens
+uv run --locked python examples/wave-lab/run.py
+```
 
-Use the local artifact workflow to test a development build of the framework. [Build wheels and npm archives](docs/release.md#用本地产物验证安装入口)
+On Ubuntu, run `uv venv --python /usr/bin/python3 --system-site-packages` before the last command. [Python calculation](examples/wave-lab/app.py) · [Canvas drawing](examples/wave-lab/wave.js) · [Run in Isolation](examples/wave-lab/)
+
+## From script to desktop app
+
+| What you want to build | Where to start |
+| --- | --- |
+| A utility that lives in the system tray | [Custom tray menu](examples/tray-menu/) · [Windows and menus](docs/desktop-api.md) · [Global shortcut example](examples/global-shortcut/) |
+| A file processor with progress updates | [Application paths](docs/paths.md) · [Python workers](docs/plugins.md) · [Events and channels](docs/ipc-resources.md) |
+| An app that opens files and reports completion | [Windows file associations and URL schemes](docs/activation.md) · [Notifications preview](docs/notifications.md) |
+| A way to update installed apps | [Signed updates](docs/updater.md) from GitHub Releases or your own HTTPS server |
+
+### Build an installer
+
+Run the compiler check and build from your Vue or React project root. With plain HTML, run `uv run --no-sync serpens build` in `src-serpens/`.
+
+```bash
+npm run serpens doctor
+npm run serpens build
+```
+
+| Platform | System WebView | Distribution |
+| --- | --- | --- |
+| Windows 11 x64 | WebView2, installed automatically if missing | [Windows installer](docs/windows-installer.md) with MSVC x64, the Windows SDK and NSIS |
+| Ubuntu 24.04 x86_64 · Wayland / X11 | GTK 4 + WebKitGTK 6.0 | [deb](docs/platform-distribution.md) with `build-essential`, `python3-dev` and `dpkg-deb` |
+| macOS · experimental | AppKit + WKWebView | [Tested configurations](docs/desktop-acceptance.md) |
+
+Cython compiles application modules by default. To try a directory bundle on Windows or Ubuntu without a C compiler, run `npm run serpens -- build --format bundle --python-mode source`. This includes your Python source files. [Build guide](docs/release.md) · [Upgrade from 0.4.x](docs/release.md#从-04x-升级)
 
 ## Documentation
 
-| Topic | Guide |
-| --- | --- |
-| Desktop roadmap | [Global shortcuts, notifications, installers and desktop feature coverage](docs/desktop-parity-plan.md) |
-| Application development | [Templates, configuration, commands and events](docs/development.md) |
-| IPC and capabilities | [Brownfield, Isolation and permissions](docs/ipc-security.md) |
-| Desktop paths | [Windows and Ubuntu directory APIs](docs/paths.md) |
-| System tray | [Enable minimize-to-tray and check desktop requirements](docs/development.md#最小化到托盘) |
-| Plugins and workers | [Extension development](docs/plugins.md) |
-| Windows activation (development) | [File associations, custom URL schemes and single-instance window restoration](docs/activation.md) |
-| Windows installer (development) | [Languages, license consent, installation scope and silent deployment](docs/windows-installer.md) |
-| Notifications (Windows preview) | [Notifications guide](docs/notifications.md) covering category permissions, replacement, cancellation and click activation |
-| Global shortcuts (Windows preview) | [Plugin guide](docs/global-shortcut.md) and [tray restore example](examples/global-shortcut/) |
-| Application updates | [Signing and serving updates](docs/updater.md) |
-| Contributing | [Development environment, tests and pull requests](CONTRIBUTING.en.md) |
+The TypeScript API and contribution guide are available in English. Most in-depth guides are in Chinese.
+
+- **Develop** · [Project layout and CLI](docs/development.md#推荐项目结构) · [Configuration](docs/configuration.md) · [TypeScript API](packages/api/README.md) · [Vite and icons](docs/developer-tools.md)
+- **Extend** · [Windows and trays](docs/windows-and-tray.md) · [Install plugins](docs/plugins.md#通过-cli-安装) · [Desktop plugins](docs/desktop-plugins.md) · [Global shortcuts preview](docs/global-shortcut.md)
+- **Understand** · [Architecture](docs/architecture.md) · [IPC and permissions](docs/ipc-security.md) · [Tauri 2 feature comparison](docs/tauri-parity.md) · [API coverage](docs/tauri-api-index.md)
+- **Test and maintain** · [Test SDK](docs/testing-sdk.md) · [Platform acceptance](docs/desktop-acceptance.md) · [Uninstall cleanup](docs/developer-tools.md#卸载清理) · [Roadmap](docs/desktop-parity-plan.md)
+
+## Contribute
+
+If Serpens helped you ship a desktop app, consider giving the project a **star**. To [report an issue](https://github.com/joker20020/serpens/issues), include your OS, Serpens version and the shortest steps to reproduce it. For examples, docs and fixes, start with the [contribution guide](CONTRIBUTING.en.md).
 
 ## Changelog
 

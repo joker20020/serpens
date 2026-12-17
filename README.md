@@ -1,99 +1,133 @@
-# Serpens
+**简体中文** · [English](README.en.md)　｜　[快速开始](#快速开始) · [运行演示](#运行-wave-lab) · [文档](#文档) · [更新日志](#更新日志)
 
-[English](README.en.md)
+[![Serpens · 用 Python 和 Web 技术构建桌面应用。右侧为 Wave Lab 实际运行画面](docs/assets/serpens.png)](examples/wave-lab/)
 
-<img src="src/serpens/templates/desktop/sdk/serpens.png" alt="Serpens 图标" width="88" align="right">
+[![PyPI](https://img.shields.io/pypi/v/serpens-desktop?color=13796b&label=PyPI)](https://pypi.org/project/serpens-desktop/) [![npm](https://img.shields.io/npm/v/create-serpens?color=315cad&label=npm)](https://www.npmjs.com/package/create-serpens) [![Ubuntu desktop acceptance](https://github.com/joker20020/serpens/actions/workflows/ubuntu-acceptance.yml/badge.svg)](https://github.com/joker20020/serpens/actions/workflows/ubuntu-acceptance.yml)
 
-使用 Web 技术和 Python 构建桌面应用。
+**把你的 Python 脚本做成别人双击就能用的桌面应用。** 用 Vue、React 或原生 HTML 做界面，直接调用本地 Python 函数。Serpens 用系统 WebView 显示页面，把 Python 运行时和项目依赖一起打包。用户无需另装 Python，也无需启动本地 HTTP 服务。
 
-[![Ubuntu desktop acceptance](https://github.com/joker20020/serpens/actions/workflows/ubuntu-acceptance.yml/badge.svg)](https://github.com/joker20020/serpens/actions/workflows/ubuntu-acceptance.yml)
-
-Serpens 在系统 WebView 中渲染界面，由 Python 管理原生窗口、IPC、权限和插件。开发者可以保留 Vue 或 React 的默认 Vite 模板，也可以直接使用 HTML 和 JavaScript。
-
-## 特性
-
-- **原生 WebView** 在 Windows 11 x64 上使用 WebView2，在 Ubuntu 24.04 x86_64 上使用 GTK 4 和 WebKitGTK 6.0，覆盖 Wayland 与 X11。
-- **有权限边界的 IPC** 通过同一套命令和事件 API 支持 Brownfield 与 Isolation。窗口能力和作用域由应用配置。
-- **Python 插件与工作进程** 用 CLI 安装插件并显式配置窗口权限，按需在独立 Python 进程执行命令。
-- **应用发行与更新** 从经验证的 uv 环境组装私有 Python 运行时，生成 Windows 安装器或 Ubuntu deb。可选更新插件支持 GitHub Releases 和自托管 HTTPS。
+想给数据分析脚本加个交互界面？试试上图的 [Wave Lab](#运行-wave-lab)。想从头做自己的工具？从下面的模板开始。
 
 ## 快速开始
 
-[跟着 Quickstart 做一个文本统计器](docs/quickstart.md)。从分发版模板开始，添加 Python 命令，给主窗口授权，在界面上查看统计结果，最后打包应用。
+准备 [uv](https://docs.astral.sh/uv/getting-started/installation/)、Python 3.11+。Vue 和 React 还需要 Node.js 24 与 npm。开发阶段可以先不装 C 编译器。
 
-准备好 uv、Node.js 24 和平台依赖后，运行以下命令启动 Vue 模板。将 `vue` 改为 `react` 可使用 React。也可以从 PyPI 创建[原生 HTML 应用](docs/quickstart.md#原生-html-模板)。
+<details>
+<summary><strong>Ubuntu 24.04</strong> 用户先看这里，Windows 11 可直接开始</summary>
 
-Ubuntu 用户在 `src-serpens/` 首次执行 `uv sync` 前，先运行 `uv venv --python /usr/bin/python3 --system-site-packages`。
+安装系统 WebView 和 Python 绑定。
+
+```bash
+sudo apt install python3-gi gir1.2-gtk-4.0 gir1.2-webkit-6.0
+```
+
+创建项目后，在首次 `uv sync` 前从项目根目录运行 `uv venv --python /usr/bin/python3 --system-site-packages src-serpens/.venv`。如果已进入 `src-serpens/`，去掉命令末尾的 `src-serpens/.venv`。
+
+</details>
+
+### Vue 或 React
+
+无需克隆框架仓库。创建 Vue 项目可以直接复制以下命令，使用 React 时把第一行最后的 `vue` 换成 `react`。
 
 ```bash
 npm create serpens@latest my-app -- --template vue
 cd my-app
 npm install
-cd src-serpens
-uv sync
-cd ..
+uv sync --project src-serpens
 npm run serpens dev
 ```
 
-Vue 和 React 的前端源码在 `src/`。Python 应用、权限、图标和启动页在 `src-serpens/`。默认启动页在桌面 IPC 握手完成后收起。将生成的 `uv.lock` 纳入版本控制，后续用 `uv sync --locked` 同步。新应用默认使用 Brownfield，也可在项目配置或 CLI 中选择 Isolation。[项目布局与命令](docs/development.md#推荐项目结构)
+看到桌面窗口里的 Vite 欢迎页就成功了。修改 `src/` 下的组件设计界面，打开 `src-serpens/app.py` 编写 Python 逻辑。`uv sync` 会创建项目环境，请把生成的 `uv.lock` 提交到自己的仓库。
 
-## 从 TypeScript 调用 Python
+<details>
+<summary><strong>只用 Python 和 HTML</strong>，无需安装 Node.js</summary>
 
-0.3.0 起，Vue 和 React 模板自带 `@serpens-app/api`。已有项目在前端根目录运行 `npm install @serpens-app/api`，即可使用带类型声明的命令、事件和目录接口。
-
-```ts
-import { invoke, isSerpens } from "@serpens-app/api/core";
-
-if (isSerpens()) {
-  const reply = await invoke<{ message: string }>("app.ping", {
-    scope: "desktop",
-    name: "Ada",
-  });
-  console.log(reply.message); // Hello, Ada!
-}
+```bash
+uv tool run --refresh-package serpens-desktop --from serpens-desktop serpens init my-app --template vanilla
+cd my-app/src-serpens
+uv sync
+uv run --no-sync serpens dev
 ```
 
-两种 IPC 模式共用相同的导入方式和窗口授权。[前端 API](packages/api/README.md) · [项目配置](docs/configuration.md)
+页面会显示 **Hello, Serpens!**。在 `brownfield/index.html` 和 `isolation/index.html` 编辑对应模式的页面。[原生 HTML 教程](docs/quickstart.md#原生-html-模板)
 
-## 窗口和托盘
+</details>
 
-Serpens 0.4.0 增加了自绘标题栏、按动作授权的窗口控制和[自定义托盘菜单示例](examples/tray-menu/)。0.3.0 可使用原生托盘菜单。macOS 宿主和打包仍在实验阶段。参阅[窗口和托盘](docs/windows-and-tray.md)及 [Tauri 2 桌面功能逐项对照](docs/tauri-parity.md)和[前端 API 清单](docs/tauri-api-index.md)。
+## 让界面调用 Python
 
-- [动态窗口、WebView、菜单与托盘](docs/desktop-api.md) · [跨窗口事件、Channel 与图像资源](docs/ipc-resources.md)
-- [桌面插件及权限](docs/desktop-plugins.md) · [Vite 开发、图标和打包](docs/developer-tools.md) · [自动化测试 SDK](docs/testing-sdk.md)
-- [卸载清理](docs/developer-tools.md#卸载清理) · [Linux 与 macOS 分发](docs/platform-distribution.md) · [各平台验收状态](docs/desktop-acceptance.md)
+Vue 和 React 模板已经带有一条可调用的 Python 命令。在 `src/main.ts` 或 `src/main.tsx` 末尾加上以下代码，在桌面窗口中就能看到 **Hello, Ada!**。
 
-## 安装插件
+```ts
+import { invoke } from "@serpens-app/api/core";
 
-同步项目的 uv 环境后，可以从包索引或本地 wheel 安装插件。Vue 或 React 项目从根目录运行 `npm run serpens -- plugin add <包名或路径>`。纯 Python 项目在 `src-serpens/` 中运行 `uv run --no-sync serpens plugin add <包名或路径>`。命令将插件纳入锁定依赖并写入 `serpens.toml`。窗口调用权限由 `capabilities.toml` 授予。[安装与授权](docs/plugins.md#通过-cli-安装)
+invoke<{ message: string }>("app.ping", { scope: "desktop", name: "Ada" })
+  .then(({ message }) => document.body.prepend(message))
+  .catch((error) => console.error(error));
+```
 
-## 构建应用
+![主窗口调用 app.ping，宿主检查 app:ping 权限和 desktop 作用域，Python 返回 Hello, Ada!](docs/assets/command.svg)
 
-在前端根目录运行 `npm run serpens doctor` 检查 C 编译器，再运行 `npm run serpens build`。纯 Python 项目从 `src-serpens/` 运行 `uv run --no-sync serpens build`。Windows 安装包需要 MSVC x64、Windows SDK 和 NSIS，Ubuntu deb 需要 `build-essential`、`python3-dev` 和 `dpkg-deb`。
+下面是模板中已有的 Python 函数，在 `src-serpens/app.py` 的 `create_app()` 里可以找到它。
 
-默认用 Cython 编译应用模块。Windows 和 Ubuntu 暂无编译器时可运行 `npm run serpens -- build --format bundle --python-mode source` 生成含源码的目录包。[构建与发行](docs/release.md) · [从 0.4.x 升级](docs/release.md#从-04x-升级)
+```python
+@app.command("app.ping", permission="app:ping", scope="scope",
+             params={"scope": str, "name": str})
+def ping(*, scope, name):
+    return {"message": f"Hello, {name}!"}
+```
+
+谁能调用这个函数？`src-serpens/capabilities.toml` 只允许应用自身的 `main` 窗口在 `desktop` 作用域调用它。把前端的 `scope` 改成 `"other"`，控制台就会收到 `PERMISSION_DENIED`。默认的 Brownfield 和可选的 Isolation 使用同一套命令与授权。
+
+**[跟着完整教程做一个文本统计器 →](docs/quickstart.md)** 从这三个文件开始，添加自己的命令、配置权限并打包。
+
+## 运行 Wave Lab
+
+拖动 **Cycles** 滑块或切换 **Tide / Pulse / Echo**。Python 用标准库计算 44 条曲线，WebView 用 Canvas 画出波形。这个示例包含在框架仓库中，只需要 Python、uv 和平台依赖。
+
+```bash
+git clone https://github.com/joker20020/serpens.git
+cd serpens
+uv run --locked python examples/wave-lab/run.py
+```
+
+在 Ubuntu 上，请在最后一步前运行 `uv venv --python /usr/bin/python3 --system-site-packages`。[查看 Python 计算](examples/wave-lab/app.py) · [查看渲染代码](examples/wave-lab/wave.js) · [用 Isolation 运行](examples/wave-lab/)
+
+## 从脚本到桌面应用
+
+| 想实现的功能 | 从这里开始 |
+| --- | --- |
+| 做一个常驻托盘的工具 | [自绘托盘菜单](examples/tray-menu/) · [多窗口与原生菜单](docs/desktop-api.md) · [全局快捷键](examples/global-shortcut/) |
+| 在后台处理文件，向界面报告进度 | [应用目录](docs/paths.md) · [Python 工作进程](docs/plugins.md) · [事件与 Channel](docs/ipc-resources.md) |
+| 双击文件打开应用，完成后发出通知 | [Windows 文件关联和 URL 协议](docs/activation.md) · [系统通知预览](docs/notifications.md) |
+| 向现有用户推送新版本 | [签名更新](docs/updater.md)，支持 GitHub Releases 或自托管 HTTPS 服务 |
+
+### 构建安装包
+
+在 Vue 或 React 项目根目录检查编译器并构建。原生 HTML 项目在 `src-serpens/` 运行 `uv run --no-sync serpens build`。
+
+```bash
+npm run serpens doctor
+npm run serpens build
+```
+
+| 平台 | 系统 WebView | 分发 |
+| --- | --- | --- |
+| Windows 11 x64 | WebView2，缺少运行时会自动安装 | [Windows 安装器](docs/windows-installer.md)，需要 MSVC x64、Windows SDK 和 NSIS |
+| Ubuntu 24.04 x86_64 · Wayland / X11 | GTK 4 + WebKitGTK 6.0 | [deb](docs/platform-distribution.md)，需要 `build-essential`、`python3-dev` 和 `dpkg-deb` |
+| macOS · 实验性 | AppKit + WKWebView | [查看已验证范围](docs/desktop-acceptance.md) |
+
+默认用 Cython 编译应用模块。Windows 和 Ubuntu 上想先试运行目录包，可用 `npm run serpens -- build --format bundle --python-mode source`，无需 C 编译器，产物包含应用源码。[构建与分发](docs/release.md) · [从 0.4.x 升级](docs/release.md#从-04x-升级)
 
 ## 文档
 
-| 主题 | 内容 |
-| --- | --- |
-| [分发版 Quickstart](docs/quickstart.md) | 安装已发布的包、创建项目、开发和打包 |
-| [应用开发](docs/development.md) | 模板、目录、CLI、命令和事件 |
-| [桌面能力补齐计划](docs/desktop-parity-plan.md) | 全局快捷键、通知、安装器及其余桌面能力的实施顺序和验收标准 |
-| [架构设计](docs/architecture.md) | 进程模型、平台适配与发布路径 |
-| [IPC 与权限](docs/ipc-security.md) | Brownfield、Isolation 和能力控制 |
-| [跨平台应用目录](docs/paths.md) | Python 目录查询、前端 Path API 和按目录授权 |
-| [插件与 worker](docs/plugins.md) | Python 插件和独立工作进程 |
-| [系统通知](docs/notifications.md) | Windows 安装版预览，支持按类别授权、替换、撤回和点击恢复 |
-| [全局快捷键](docs/global-shortcut.md) | Windows 开发预览，含[恢复托盘窗口示例](examples/global-shortcut/) |
-| [自动更新](docs/updater.md) | 签名、发现、下载和安装更新 |
-| [文件与链接激活](docs/activation.md) | Windows 文件关联、自定义 URL 协议和单实例窗口恢复 |
-| [Windows 安装器](docs/windows-installer.md) | 中英双语、许可确认、安装范围和静默部署 |
-| [构建与验收](docs/release.md) | 构建分发产物、安装应用和运行平台回归 |
+- **开发应用**　[项目结构与 CLI](docs/development.md#推荐项目结构) · [配置](docs/configuration.md) · [TypeScript API](packages/api/README.md) · [Vite 与图标](docs/developer-tools.md)
+- **扩展功能**　[窗口与托盘](docs/windows-and-tray.md) · [安装插件](docs/plugins.md#通过-cli-安装) · [桌面插件](docs/desktop-plugins.md) · [全局快捷键预览](docs/global-shortcut.md)
+- **理解框架**　[架构](docs/architecture.md) · [IPC 与权限](docs/ipc-security.md) · [Tauri 2 功能对照](docs/tauri-parity.md) · [API 清单](docs/tauri-api-index.md)
+- **测试与维护**　[测试 SDK](docs/testing-sdk.md) · [平台验收](docs/desktop-acceptance.md) · [卸载清理](docs/developer-tools.md#卸载清理) · [开发计划](docs/desktop-parity-plan.md)
 
 ## 参与开发
 
-欢迎提交问题、修复、功能和文档改进。贡献指南包含开发环境、源码目录、验证命令和 Pull Request 流程。[贡献指南](CONTRIBUTING.md) · [Contributing in English](CONTRIBUTING.en.md)
+如果 Serpens 帮你把脚本变成了桌面应用，欢迎给项目点一颗 **Star**。遇到问题时，请在 [Issues](https://github.com/joker20020/serpens/issues) 附上操作系统、框架版本和最小复现步骤。想贡献示例、文档或修复，请看[贡献指南](CONTRIBUTING.md)。
 
 ## 更新日志
 
