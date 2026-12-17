@@ -103,6 +103,10 @@ Use the local artifact workflow to test a development build of the framework. [B
 
 Releases appear newest first. Dates use Beijing time (UTC+8). Plugins have their own release versions.
 
+### Unreleased
+
+- Restored native shadows and rounded corners for resizable frameless windows on Windows 11. The system border no longer covers the top of the WebView at high DPI.
+
 ### 0.5.0 · 2026-12-17
 
 - All three starters install Cython and setuptools through `uv sync`. Run `serpens doctor` to check compiler detection. Use `--compiler` or `SERPENS_CC` to select a local toolchain.

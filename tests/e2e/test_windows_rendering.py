@@ -29,7 +29,7 @@ menu_height = 124
         file.write("""
 [[capabilities.grants]]
 permission = "serpens:window-manage"
-allow = ["set-resizable"]
+allow = ["set-resizable", "set-shadow"]
 [[capabilities]]
 windows = ["popup"]
 platforms = ["windows"]
@@ -69,7 +69,7 @@ def assert_painted(window, top=False):
     def painted():
         rect = window.desktop.bounds()
         x = (rect.left + rect.right) // 2
-        rows = range(rect.top + 1, rect.top + 13) if top else [(rect.top + rect.bottom) // 2]
+        rows = range(rect.top, rect.top + 13) if top else [(rect.top + rect.bottom) // 2]
         dc = get_dc(None)
         try:
             samples[:] = [pixel(dc, x, row) for row in rows]
@@ -270,6 +270,59 @@ def test_frameless_resizing(desktop, native_windows):
     window.control("set-decorations", True)
     desktop.wait(lambda: window.desktop.border.hwnd is None, "native frame restored")
     assert bounds(True)[1] > bounds()[1]
+
+
+def test_frameless_dwm_margins(desktop, monkeypatch):
+    from serpens.host import win32, win32_frame as frame
+
+    main, popup = desktop.windows["main"], desktop.windows["popup"]
+    extend = frame._extend
+    calls = []
+
+    def record(hwnd, margins):
+        result = extend(hwnd, margins)
+        calls.append((hwnd, tuple(margins), result))
+        return result
+
+    monkeypatch.setattr(frame, "_extend", record)
+    on = (main.hwnd, (1, 1, 1, 1), 0)
+    off = (main.hwnd, (0, 0, 0, 0), 0)
+    popup.desktop.control("set-resizable", True)
+    assert not calls
+
+    def shadow(value):
+        assert main.run("""await window.serpens.invoke('serpens.window.manage', {
+            operation:'set-shadow', instance:'', value:{data:%s}})""" % str(value).lower())
+
+    control = main.desktop.control
+    control("set-resizable", True)
+    assert calls == [on]
+    win32.send_message(main.hwnd, frame.WM_DWMCOMPOSITIONCHANGED, 0, 0)
+    assert calls == [on, on]
+    calls.clear()
+    shadow(False)
+    control("set-resizable", False)
+    control("set-resizable", True)
+    assert calls == [off]
+    shadow(True)
+    assert calls == [off, on]
+    calls.clear()
+    main.control("maximize", None)
+    assert calls == [off]
+    main.control("unmaximize", None)
+    assert calls == [off, on]
+    calls.clear()
+    control("set-fullscreen", True)
+    assert calls == [off]
+    control("set-fullscreen", False)
+    assert calls == [off, on]
+    calls.clear()
+    win32.show_window(main.hwnd, 6)  # SW_MINIMIZE bypasses minimize-to-tray.
+    assert calls == [off]
+    win32.show_window(main.hwnd, 9)  # SW_RESTORE
+    assert calls == [off, on]
+    main.control("set-decorations", True)
+    assert calls[-1] == off
 
 
 def test_frameless_maximize_limits_and_fullscreen(desktop):

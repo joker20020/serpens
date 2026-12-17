@@ -4,6 +4,7 @@ from ctypes import wintypes as w
 import logging
 import re
 import secrets
+import sys
 import time
 import uuid
 
@@ -33,6 +34,9 @@ _parent = user32("SetParent", w.HWND, w.HWND, w.HWND)
 _menu = user32("GetSystemMenu", w.HMENU, w.HWND, w.BOOL)
 _enable_item = user32("EnableMenuItem", c.c_int, w.HMENU, w.UINT, w.UINT)
 _dwm = api.api(c.WinDLL("dwmapi"), "DwmSetWindowAttribute", c.c_long, w.HWND, w.DWORD, P, w.DWORD)
+_DWMWA_BORDER_COLOR = 34
+_DWMWA_COLOR_NONE = 0xFFFFFFFE
+_DWMWA_COLOR_DEFAULT = 0xFFFFFFFF
 _finish = api.api(shell._shell, "DragFinish", None, w.HANDLE)
 _drop = api.api(shell._shell, "DragQueryFileW", w.UINT, w.HANDLE, w.UINT, W, w.UINT)
 _drop_point = api.api(shell._shell, "DragQueryPoint", w.BOOL, w.HANDLE, PTR(w.POINT))
@@ -144,6 +148,8 @@ class Desktop:
         self.window, self.hwnd = window, window.hwnd
         self.minimum = self.maximum = self.previous = self.closing = self.custom_theme = None
         self.full = self.grabbed = self.bottom = False
+        self.shadow = True
+        self.frame_extended = False
         self.closable = True
         self.cursor = None
         self.auto_resize = False
@@ -158,7 +164,7 @@ class Desktop:
     def attach(self, parent, embedded):
         if embedded:
             style = api.get_window_data(self.hwnd, -16)
-            api.set_window_data(self.hwnd, -16, (style & ~(api.WS_POPUP | api.WS_OVERLAPPEDWINDOW)) | 0x40000000)
+            api.set_window_data(self.hwnd, -16, (style & ~(api.WS_POPUP | api.WS_OVERLAPPEDWINDOW)) | frame.WS_CHILD)
             c.set_last_error(0)
             if not _parent(self.hwnd, parent.hwnd) and c.get_last_error():
                 raise c.WinError(c.get_last_error())
@@ -200,8 +206,28 @@ class Desktop:
             return self.window.session.system_event(name, payload)
         return 0
 
+    def sync_frame(self):
+        extend = self.shadow and not self.full and not self.window.is_menu and frame.normal_frame(self.hwnd)
+        if extend == self.frame_extended:
+            return
+        # DWM can send nested window messages while applying the margins.
+        self.frame_extended = extend
+        try:
+            frame.extend_frame(self.hwnd, extend)
+        except OSError:
+            self.frame_extended = not extend
+            raise
+        if sys.getwindowsversion().build >= 22000:
+            # At high DPI the system stroke would cover the WebView's top rows.
+            self.attribute(_DWMWA_BORDER_COLOR, _DWMWA_COLOR_NONE if extend else _DWMWA_COLOR_DEFAULT)
+
     def process(self, hwnd, msg, wp, lp, *_):
         try:
+            if msg == frame.WM_DWMCOMPOSITIONCHANGED:
+                self.frame_extended = False
+                self.sync_frame()
+            elif msg == frame.WM_WINDOWPOSCHANGED:
+                self.sync_frame()
             if msg == frame.WM_NCCALCSIZE and lp and frame.enabled(hwnd):
                 return frame.client_area(hwnd, lp, lambda: shell._default_subclass(hwnd, msg, wp, lp))
             if msg == frame.WM_NCHITTEST and frame.enabled(hwnd):
@@ -332,6 +358,7 @@ class Desktop:
             api.set_window_data(self.hwnd, -16, style)
             self.place(old.left, old.top, old.right - old.left, old.bottom - old.top, _FLAG | api.SWP_FRAMECHANGED)
             self.full = False
+            self.sync_frame()
 
     def style(self, index, mask, enable):
         old = api.get_window_data(self.hwnd, index)
@@ -431,6 +458,8 @@ class Desktop:
             self.style(-20, 0x80020, value)
         elif action == "set-shadow":
             self.attribute(2, 2 if value else 1)
+            self.shadow = value
+            self.sync_frame()
         elif action in {"set-effects", "clear-effects"}:
             self.attribute(38, {None: 1, "mica": 2, "acrylic": 3, "tabbed": 4}[value])
         elif action == "set-theme":

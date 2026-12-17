@@ -99,6 +99,10 @@ Serpens 0.4.0 增加了自绘标题栏、按动作授权的窗口控制和[自�
 
 按版本从新到旧排列，日期采用北京时间。插件独立发布，版本号可能与框架不同。
 
+### 未发布
+
+- 修复 Windows 11 上[可缩放的无边框窗口](docs/windows-and-tray.md#windows-显示与缩放)缺少系统阴影和圆角的问题，避免高 DPI 下额外的描边覆盖网页顶部。
+
 ### 0.5.0 · 2026-12-17
 
 - 三种模板通过 `uv sync` 准备 Cython 和 setuptools。`serpens doctor` 显示编译器探测结果，支持用 `--compiler` 或 `SERPENS_CC` [指定编译器](docs/release.md#检查和选择编译器)。

@@ -1,4 +1,4 @@
-"""Non-painting resize border for a frameless WebView2 window."""
+"""System frame and non-painting resize border for a frameless WebView2 window."""
 
 import ctypes as c
 from ctypes import wintypes as w
@@ -7,6 +7,9 @@ from functools import cache
 from . import win32 as api
 
 WS_THICKFRAME = 0x40000
+WS_CHILD = 0x40000000
+WM_WINDOWPOSCHANGED = 0x47
+WM_DWMCOMPOSITIONCHANGED = 0x31E
 WM_NCCALCSIZE = 0x83
 WM_NCHITTEST = 0x84
 _CLASS = "Serpens.WebView2.ResizeBorder"
@@ -21,11 +24,26 @@ _gdi = c.WinDLL("gdi32", use_last_error=True)
 _rect = api.api(_gdi, "CreateRectRgn", w.HRGN, c.c_int, c.c_int, c.c_int, c.c_int)
 _combine = api.api(_gdi, "CombineRgn", c.c_int, w.HRGN, w.HRGN, w.HRGN, c.c_int)
 _delete = api.api(_gdi, "DeleteObject", w.BOOL, w.HANDLE)
+_extend = api.api(c.WinDLL("dwmapi"), "DwmExtendFrameIntoClientArea", api.HRESULT, w.HWND, api.PTR(c.c_int))
 
 
 def enabled(hwnd):
     mask = api.WS_POPUP | WS_THICKFRAME
-    return (api.get_window_data(hwnd, api.GWL_STYLE) & (mask | api.WS_CAPTION)) == mask
+    return (api.get_window_data(hwnd, api.GWL_STYLE) & (mask | api.WS_CAPTION | WS_CHILD)) == mask
+
+
+def normal_frame(hwnd):
+    return enabled(hwnd) and not api.is_maximized(hwnd) and not api.is_minimized(hwnd)
+
+
+def extend_frame(hwnd, extend):
+    # WM_NCCALCSIZE leaves no non-client edge. Give DWM one physical pixel
+    # on each side without changing the WebView bounds or forcing a corner style.
+    edge = int(extend)
+    margins = (c.c_int * 4)(edge, edge, edge, edge)
+    status = _extend(hwnd, margins)
+    if status < 0:
+        raise OSError(f"DwmExtendFrameIntoClientArea HRESULT 0x{status & 0xffffffff:08X}")
 
 
 def thickness(dpi):
@@ -84,7 +102,7 @@ class ResizeBorder:
         self.hwnd = self.layout = None
 
     def sync(self, bounds, dpi):
-        if not enabled(self.parent) or api.is_maximized(self.parent) or api.is_minimized(self.parent):
+        if not normal_frame(self.parent):
             if self.hwnd:
                 api.destroy_window(self.hwnd)
                 self.hwnd = self.layout = None
@@ -93,8 +111,8 @@ class ResizeBorder:
         if not self.hwnd:
             # A layered child leaves the WebView beneath it painted. The lowest
             # non-zero alpha keeps Win32 hit testing enabled.
-            self.hwnd = api._create_window(0x80000, _CLASS, "", 0x40000000, 0, 0, width, height,
-                                           self.parent, None, _register(), None)  # WS_CHILD
+            self.hwnd = api._create_window(0x80000, _CLASS, "", WS_CHILD, 0, 0, width, height,
+                                           self.parent, None, _register(), None)
             if not self.hwnd or not _alpha(self.hwnd, 0, 1, 2):
                 raise c.WinError(c.get_last_error())
         if self.layout != (bounds, dpi):

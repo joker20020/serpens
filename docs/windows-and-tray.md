@@ -2,7 +2,7 @@
 
 开发版支持[动态菜单和托盘、窗口创建及受控关闭](desktop-api.md)，可与以下原生菜单或自绘面板组合。
 
-Serpens 0.4.2 修复了无边框窗口最大化时遮挡任务栏的问题，也包含 0.4.1 的托盘弹窗和缩放边框修复。已有项目请在 `src-serpens/` 中运行 `uv add "serpens-desktop==0.4.2"`，再重新构建应用。若使用本地 wheel，请先检查 `[tool.uv.sources]` 是否仍指向旧包。源码验证见[本地产物指南](release.md#用本地产物验证安装入口)。
+已有项目升级 Python 宿主后需要重新构建应用。若使用本地 wheel，请先检查 `[tool.uv.sources]` 是否仍指向旧包。源码验证见[本地产物指南](release.md#用本地产物验证安装入口)。
 
 ## 选择交互方式
 
@@ -106,13 +106,19 @@ Python 后端可在声明 `with_context=True` 的命令内使用 `context.window
 
 使用 `decorations = false` 和 `setResizable(true)` 时，需要为该窗口授予 `serpens:window-manage` 的 `set-resizable`。普通窗口的客户区延伸到窗口边缘，系统按显示器 DPI 确定缩放区域。请将可点击控件放在缩放区域内侧。
 
+在 Windows 11 上，开发版默认让桌面窗口管理器（DWM）为这类顶层窗口绘制阴影和圆角。宿主将系统框架向内延伸 1 个物理像素，隐藏额外描边，保持客户区尺寸不变。应用无需调用 `setShadow(true)`。实际外观取决于系统设置和[Windows 圆角策略](https://learn.microsoft.com/windows/apps/desktop/modernize/ui/apply-rounded-corners)，贴靠和最大化时系统会使用直角。
+
+若需主动切换阴影，请在该窗口的 `serpens:window-manage` 授权中加入 `set-shadow`。`setShadow(false)` 会撤销框架延伸，圆角也可能随之消失。`setShadow(true)` 恢复系统绘制。托盘菜单和嵌入式 WebView 不应用此延伸。最大化、最小化、全屏或切回原生装饰时，宿主撤销延伸，恢复普通窗口时沿用之前的阴影设置。
+
 从 0.4.2 起，`maximize()` 和 `toggleMaximize()` 会按当前显示器的工作区定位和缩放整个无边框窗口，并保留应用设置的尺寸约束。还原后可以继续拖动四边和四角。需要覆盖整个显示器时使用 `setFullscreen(true)`。
 
 ## 验收
 
 分别运行 `npm run serpens -- dev --mode brownfield` 和 `npm run serpens -- dev --mode isolation`。点击最小化，打开托盘菜单，分别检查收起、恢复主窗口和退出。窗口按钮、拖动、键盘、焦点与多显示器边界需要实际交互复核。自动测试见[窗口控制](../tests/e2e/test_window_api.py)和[托盘窗口](../tests/e2e/test_tray_popup.py)。
 
-在可见且未锁屏的 Windows 11 桌面运行[绘制回归](../tests/e2e/test_windows_rendering.py)。启用像素检查后请勿遮挡测试窗口。默认测试检查控制器、页面状态、最大化外框与客户区、全屏切换和八个方向的系统缩放命令。若最大化前能在工作区外定位到系统任务栏，测试还会确认最大化和还原后相同坐标仍命中任务栏。
+在可见且未锁屏的 Windows 11 桌面运行[绘制回归](../tests/e2e/test_windows_rendering.py)。启用像素检查后请勿遮挡测试窗口。默认测试检查控制器、页面状态、阴影开关与窗口状态切换时的 DWM 边距、最大化外框与客户区、全屏切换和八个方向的系统缩放命令。若最大化前能在工作区外定位到系统任务栏，测试还会确认最大化和还原后相同坐标仍命中任务栏。
+
+实际投影可在白色背景上对照系统装饰窗口检查。先将深色窗口居中，检查圆角、底边投影及顶边是否有亮线，再切换阴影、贴靠和还原。若有缩放比例不同的显示器，将窗口拖到另一屏后重复检查。
 
 ```powershell
 $env:SERPENS_TEST_WINDOW_PIXELS = '1'
