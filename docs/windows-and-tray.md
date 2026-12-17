@@ -106,7 +106,7 @@ Python 后端可在声明 `with_context=True` 的命令内使用 `context.window
 
 使用 `decorations = false` 和 `setResizable(true)` 时，需要为该窗口授予 `serpens:window-manage` 的 `set-resizable`。普通窗口的客户区延伸到窗口边缘，系统按显示器 DPI 确定缩放区域。请将可点击控件放在缩放区域内侧。
 
-在 Windows 11 上，开发版默认让桌面窗口管理器（DWM）为这类顶层窗口绘制阴影和圆角。宿主将系统框架向内延伸 1 个物理像素，隐藏额外描边，保持客户区尺寸不变。应用无需调用 `setShadow(true)`。实际外观取决于系统设置和[Windows 圆角策略](https://learn.microsoft.com/windows/apps/desktop/modernize/ui/apply-rounded-corners)，贴靠和最大化时系统会使用直角。
+从 Serpens 0.5.1 起，Windows 11 宿主默认让桌面窗口管理器（DWM）为这类顶层窗口绘制阴影和圆角。宿主将系统框架向内延伸 1 个物理像素，隐藏额外描边，保持客户区尺寸不变。应用无需调用 `setShadow(true)`。实际外观取决于系统设置和[Windows 圆角策略](https://learn.microsoft.com/windows/apps/desktop/modernize/ui/apply-rounded-corners)，贴靠和最大化时系统会使用直角。
 
 若需主动切换阴影，请在该窗口的 `serpens:window-manage` 授权中加入 `set-shadow`。`setShadow(false)` 会撤销框架延伸，圆角也可能随之消失。`setShadow(true)` 恢复系统绘制。托盘菜单和嵌入式 WebView 不应用此延伸。最大化、最小化、全屏或切回原生装饰时，宿主撤销延伸，恢复普通窗口时沿用之前的阴影设置。
 

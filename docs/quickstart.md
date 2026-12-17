@@ -6,7 +6,7 @@
 
 ## 1. 准备开发环境
 
-本教程面向 Serpens 0.5.0。安装 [uv](https://docs.astral.sh/uv/getting-started/installation/)、Python 3.11 或更高版本，以及 Node.js 24 和 npm。原生 HTML 模板可以省略 Node.js 和 npm。开发调试阶段可以先不装 C 编译器。
+本教程面向 Serpens 0.5.1。安装 [uv](https://docs.astral.sh/uv/getting-started/installation/)、Python 3.11 或更高版本，以及 Node.js 24 和 npm。原生 HTML 模板可以省略 Node.js 和 npm。开发调试阶段可以先不装 C 编译器。
 
 - **Windows 11 x64**　Python 包已包含 WebView2 Loader。首次运行时，Serpens 会检测 WebView2 Runtime，缺少时联网安装。准备默认原生构建时，请在 Visual Studio Installer 中安装“使用 C++ 的桌面开发”，勾选 MSVC x64 和 Windows SDK。
 - **Ubuntu 24.04 x86_64**　Wayland 和 X11 都需要下列系统包。后续用系统 Python 3.12 创建环境，以便加载 GI 绑定。
@@ -252,7 +252,7 @@ uv run --no-sync serpens build --format bundle
 
 | 现象 | 检查方法 |
 | --- | --- |
-| 创建项目时 uv 提示找不到 `serpens-desktop==0.5.0` | 若 [PyPI 已有该版本](https://pypi.org/project/serpens-desktop/0.5.0/)，检查当前镜像是否已同步，再按下方命令刷新框架索引 |
+| 创建项目时 uv 提示找不到 `serpens-desktop==0.5.1` | 若 [PyPI 已有该版本](https://pypi.org/project/serpens-desktop/0.5.1/)，检查当前镜像是否已同步，再按下方命令刷新框架索引 |
 | 新参数不识别或旧版提示 `Invalid build setting` | 先按[升级指南](release.md#从-04x-升级)同步项目里的 Python 框架和 npm 包 |
 | Windows 找不到 `cl.exe` 或 `rc.exe` | 在 Visual Studio Installer 补装 MSVC x64 和 Windows SDK，重新打开终端运行 `npm run serpens doctor` |
 | Vue 构建提示 TypeScript 未导出 `./lib/tsc` | Vue 模板使用与 `vue-tsc` 兼容的 TypeScript 6。若已升级到 7，可运行 `npm install -D typescript@~6.0.3` 后重新构建 |
@@ -264,7 +264,7 @@ uv run --no-sync serpens build --format bundle
 如果脚手架在创建目录前因本机索引过旧而失败，可直接调用与 npm 脚手架同版的 Python 入口。选择尚不存在的目录，将 `react` 换成 `vue` 也可以。生成后继续第 2 步的 `npm install` 和 `uv sync`。
 
 ```bash
-uv tool run --refresh-package serpens-desktop --from "serpens-desktop==0.5.0" serpens init text-counter --template react
+uv tool run --refresh-package serpens-desktop --from "serpens-desktop==0.5.1" serpens init text-counter --template react
 ```
 
 已有项目若在同步时遇到同样的问题，进入 `src-serpens/` 执行 `uv sync --refresh-package serpens-desktop`，保留现有代码和配置。

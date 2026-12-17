@@ -1,6 +1,6 @@
 {
   "name": "@serpens-app/api",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Typed desktop IPC, events and path APIs for Serpens applications",
   "type": "module",
   "sideEffects": false,

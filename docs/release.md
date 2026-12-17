@@ -9,15 +9,15 @@
 先将现有项目的修改和锁文件提交到自己的仓库。升级不需要重新生成模板。Vue 或 React 项目在前端根目录执行以下命令，原生 HTML 项目直接进入 `src-serpens/`。
 
 ```sh
-npm install --save-exact @serpens-app/api@0.5.0
-npm install --save-dev --save-exact @serpens-app/cli@0.5.0
+npm install --save-exact @serpens-app/api@0.5.1
+npm install --save-dev --save-exact @serpens-app/cli@0.5.1
 cd src-serpens
 ```
 
 在 `src-serpens/` 更新框架并同步编译工具。已经使用 updater 的项目还要执行注释中的插件升级命令。
 
 ```sh
-uv add "serpens-desktop==0.5.0"
+uv add "serpens-desktop==0.5.1"
 uv add --dev "cython>=3.1,<4" "setuptools>=75"
 # uv add "serpens-updater>=0.1.2"
 uv sync --locked
@@ -97,7 +97,7 @@ uv run --no-sync serpens build --format bundle --compiler /usr/bin/gcc
 
 ## 用本地产物验证安装入口
 
-本节以 0.5.0 为例。本地创建项目时四份核心产物需要同版。公共注册表的使用方法见 [Quickstart](quickstart.md)。
+本节以 0.5.1 为例。本地创建项目时四份核心产物需要同版。公共注册表的使用方法见 [Quickstart](quickstart.md)。
 
 从 Serpens 源码仓库根目录构建框架 wheel、三个 npm tarball 和测试用 notes 插件 wheel。
 
@@ -114,7 +114,7 @@ npm pack ./packages/create-serpens --ignore-scripts --pack-destination .artifact
 在源码仓库外的测试目录中创建应用。把下列命令中的绝对路径替换成刚生成的文件。通过本地脚手架 tarball 执行创建命令，同时为生成项目指定同批次的 CLI、API tarball 和 Python wheel。Ubuntu 用户在 `src-serpens/` 首次同步前执行 `uv venv --python /usr/bin/python3 --system-site-packages`。将 `vue` 改为 `react` 可验证另一种官方 Vite 模板。
 
 ```bash
-npm exec --yes --package="/path/to/create-serpens-0.5.0.tgz" -- create-serpens my-app --template vue --npm-cli "/path/to/serpens-app-cli-0.5.0.tgz" --npm-api "/path/to/serpens-app-api-0.5.0.tgz" --framework-wheel "/path/to/serpens_desktop-0.5.0-py3-none-any.whl"
+npm exec --yes --package="/path/to/create-serpens-0.5.1.tgz" -- create-serpens my-app --template vue --npm-cli "/path/to/serpens-app-cli-0.5.1.tgz" --npm-api "/path/to/serpens-app-api-0.5.1.tgz" --framework-wheel "/path/to/serpens_desktop-0.5.1-py3-none-any.whl"
 cd my-app
 npm install
 cd src-serpens
