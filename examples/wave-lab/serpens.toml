@@ -1,0 +1,13 @@
+[app]
+id = "wave-lab"
+version = "0.1.0"
+title = "Wave Lab"
+entry = "app:create_app"
+verify = "app:verify"
+windows = ["main"]
+width = 740
+height = 510
+
+[app.icon]
+windows = "icons/serpens.ico"
+linux = "sdk/serpens.png"
